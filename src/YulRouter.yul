@@ -260,6 +260,17 @@ object "YulRouter" {
 
                             forwardWrapper(wrapped, forwardAmount)
                         }
+                        case 3 {
+                            let specifiedAdjustment
+                            offset, currentAmount, currentToken, specifiedAdjustment := executeLimitOrdersHop(
+                                offset,
+                                routeEnd,
+                                currentAmount,
+                                currentToken,
+                                hopCount
+                            )
+                            totalSpecified := add(totalSpecified, specifiedAdjustment)
+                        }
                         case 4 {
                             offset, currentAmount, currentToken :=
                                 executeSignedSwapHop(offset, routeEnd, currentAmount, currentToken)
@@ -392,6 +403,36 @@ object "YulRouter" {
                     nextFromUpdate(update, currentAmount, isToken1, token0, token1, shr(31, skipAhead))
             }
 
+            function executeLimitOrdersHop(offset, routeEnd, currentAmount, currentToken, hopCount)
+                -> nextOffset, nextAmount, nextToken, specifiedAdjustment
+            {
+                nextOffset := add(offset, 67)
+                if gt(nextOffset, routeEnd) {
+                    revertSelector(0x84e505d2) // InvalidRoute()
+                }
+                let forwardee := shr(96, calldataload(offset))
+                let token0 := shr(96, calldataload(add(offset, 20)))
+                let token1 := shr(96, calldataload(add(offset, 40)))
+                // startLevel (int24), limitLevel (int24) and a flags byte whose bit 0 allows a partial fill.
+                let control := shr(200, calldataload(add(offset, 60)))
+                let allowPartial := and(control, 1)
+                // Flag bits above the partial-fill bit are reserved.
+                if and(control, 0xfe) {
+                    revertSelector(0x84e505d2) // InvalidRoute()
+                }
+
+                validatePartialSwap(allowPartial, hopCount, currentAmount)
+                let isToken1 := resolveDirection(currentToken, token0, token1)
+
+                // A hop that must consume its whole input asks the book to keep an input remainder too small to buy
+                // one more unit, which a partial hop gets back instead.
+                let update := limitOrdersTake(
+                    forwardee, token0, token1, currentAmount, or(shl(1, iszero(allowPartial)), isToken1), shr(8, control)
+                )
+                nextAmount, nextToken, specifiedAdjustment :=
+                    nextFromUpdate(update, currentAmount, isToken1, token0, token1, allowPartial)
+            }
+
             function executeSignedSwapHop(offset, routeEnd, currentAmount, currentToken)
                 -> nextOffset, nextAmount, nextToken
             {
@@ -465,6 +506,26 @@ object "YulRouter" {
                 mstore(160, packParams(amount, isToken1, sqrtRatioLimit, skipAhead))
 
                 if iszero(call(gas(), caller(), 0, 28, 164, 28, 64)) {
+                    revertExternalCall(0)
+                }
+                if lt(returndatasize(), 32) {
+                    revertSelector(0x84e505d2) // InvalidRoute()
+                }
+
+                update := mload(28)
+            }
+
+            function limitOrdersTake(forwardee, token0, token1, amount, flags, levels) -> update {
+                mstore(0, 0x101e8952) // forward(address)
+                mstore(32, forwardee)
+                mstore(64, token0)
+                mstore(96, token1)
+                // TakeParameters: amount (int128), reserved (78 bits), consumeAll (bit 49), isToken1 (bit 48),
+                // startLevel, limitLevel. The flags are consumeAll and isToken1, and the shift discards the sign
+                // extension of the amount.
+                mstore(128, or(shl(128, amount), or(shl(48, flags), levels)))
+
+                if iszero(call(gas(), caller(), 0, 28, 132, 28, 64)) {
                     revertExternalCall(0)
                 }
                 if lt(returndatasize(), 32) {

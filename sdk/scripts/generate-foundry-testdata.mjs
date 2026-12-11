@@ -14,6 +14,7 @@ const TOKEN2 = "0x4444444444444444444444444444444444444444";
 const WRAPPED_TOKEN0 = "0x3333333333333333333333333333333333333333";
 const VE33 = "0xd100000000000000000000000000000000000000";
 const SIGNED_EXCLUSIVE_SWAP = "0x5500000000000000000000000000000000000000";
+const LIMIT_ORDERS = "0x6600000000000000000000000000000000000000";
 const RECIPIENT = "0x7FA9385bE102ac3EAc297483Dd6233D62b3e1496";
 const SWAP_AMOUNT = 1_000_000_000_000_000_000n;
 const FEE = 92_233_720_368_547n;
@@ -169,6 +170,24 @@ const cases = {
       },
     ],
   }),
+  // Pays token0 for token1, so the take fills bids from level 0 downwards.
+  limitOrders: encodeRoute({
+    specifiedToken: TOKEN0,
+    calculatedToken: TOKEN1,
+    calculatedAmountThreshold: 1n,
+    recipient: RECIPIENT,
+    specifiedAmount: SWAP_AMOUNT,
+    hops: [
+      {
+        type: "limitOrders",
+        forwardee: LIMIT_ORDERS,
+        token0: TOKEN0,
+        token1: TOKEN1,
+        startLevel: 0,
+        limitLevel: -1,
+      },
+    ],
+  }),
 };
 
 console.log(
@@ -183,6 +202,7 @@ console.log(
           { name: "signedExclusiveSwap", type: "bytes" },
           { name: "multiMultiHop", type: "bytes" },
           { name: "coreDeadline", type: "bytes" },
+          { name: "limitOrders", type: "bytes" },
         ],
       },
     ],

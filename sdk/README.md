@@ -76,6 +76,29 @@ and starting state, so a quotation and the swap built from it stay byte-for-byte
 | `ForwardedHop` | A swap routed through an extension's forward callback |
 | `SignedExclusiveSwapHop` | A swap filled against a signed exclusive quote |
 | `WrapperHop` | A token wrap or unwrap step |
+| `LimitOrdersHop` | A take from an Ekubo limit order book, within a window of price levels |
+
+A `LimitOrdersHop` names the book's `forwardee` (the LimitOrders contract), its `token0` and `token1`, and the
+`startLevel` and `limitLevel` of the take. A level is 100 ticks: level `n` is the price `1.000001 ** (100 * n)` of
+token0 in token1, one basis point per level. A take that receives token0 fills asks from `startLevel` up to `limitLevel`; a take that receives
+token1 fills bids from `startLevel` down to `limitLevel`. `limitLevel` is the worst price the hop accepts. The encoder
+throws if the window runs against the direction of the take.
+
+An exact input ends once what is left of it cannot buy one more unit of output inside the window. A hop with
+`allowPartial` is not charged that remainder. Any other hop consumes exactly its input and the book keeps the
+remainder, so keep `limitLevel` close to the levels the route expects to fill and set a minimum output.
+
+```ts
+// Pay token1 for token0: fill asks from level 12 up to level 15.
+const hop = {
+  type: "limitOrders",
+  forwardee: limitOrdersAddress,
+  token0,
+  token1,
+  startLevel: 12,
+  limitLevel: 15,
+};
+```
 
 ## Also exported
 
@@ -83,7 +106,7 @@ and starting state, so a quotation and the swap built from it stay byte-for-byte
 - `encodeSignedSwapMeta(...)` — encode the metadata for a signed exclusive swap
 - `encodePoolBalanceUpdate(...)` — encode a pool balance delta
 - `calldataSize(...)` — byte length of encoded calldata
-- `YUL_ROUTER_ADDRESS`, `YUL_ROUTER_ABI`, and the sqrt-ratio and threshold bounds
+- `YUL_ROUTER_ADDRESS`, `YUL_ROUTER_ABI`, and the sqrt-ratio, threshold and limit order level bounds
 
 ## License
 
