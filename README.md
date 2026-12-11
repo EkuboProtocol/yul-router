@@ -40,7 +40,7 @@ instead of encoding an unbounded slippage threshold. Passing the boolean
 `false` explicitly opts into the legacy unbounded threshold (`0n` for exact-in
 or the signed `int128` minimum for exact-out).
 
-Core and forwarded swap hops accept an optional `allowPartial` flag. When
+Core, forwarded and limit orders hops accept an optional `allowPartial` flag. When
 enabled, the router accounts for the amount actually swapped instead of
 requiring the specified amount to be fully filled. This is generic settlement
 validation rather than a distinct swap type. It is intentionally limited to
@@ -86,6 +86,30 @@ Supported hop types:
   defaults `forwardee` to the extension encoded in `poolKey.config` and allows overriding it to use an adapter.
 - `signedExclusiveSwap`: `Core.forward(forwardee, abi.encode(poolKey, params, meta, minBalanceUpdate, signature))` for SignedExclusiveSwap pools.
 - `wrapper`: `Core.forward(wrapper, abi.encode(int256 amount))` for Ekubo token wrappers.
+- `limitOrders`: `Core.forward(forwardee, abi.encode(token0, token1, takeParameters))` for a take from an Ekubo limit
+  order book. The book has no pool key and no price limit: the hop carries the two tokens and a window of price
+  levels instead, and the book fills every level from `startLevel` through `limitLevel` until the amount is filled.
+
+The limit orders hop is hop type `3`. After the type byte it is 67 bytes:
+
+| Bytes | Field |
+|---|---|
+| 20 | `forwardee`, the LimitOrders contract |
+| 20 | `token0` |
+| 20 | `token1` |
+| 3 | `startLevel`, a signed 24-bit level |
+| 3 | `limitLevel`, a signed 24-bit level, inclusive |
+| 1 | flags: bit 0 is `allowPartial`, the other bits are reserved and must be zero |
+
+A level is 100 ticks, so level `n` is the price `1.000001^(100n)` of token0 in token1: one basis point per level. A
+take that receives token0 fills asks in increasing level order, so it needs `startLevel <= limitLevel`; a take that
+receives token1 fills bids in decreasing order and needs `startLevel >= limitLevel`. Both levels are required and
+there is no default: `limitLevel` is the worst price the hop accepts, and the book reads no level outside the window.
+Pass the best live level as `startLevel`, read from the book's lens, to keep the take from searching empty levels; a
+stale `startLevel` costs gas or skips better-priced levels but never fills outside the window. If the window holds
+less than the specified amount, the hop reverts with `PartialSwapsDisallowed()` unless `allowPartial` is set. An exact
+input smaller than the price of one unit of output at the last level it reaches is kept by the book, so that a filled
+take always consumes its whole input.
 
 Not supported by design:
 

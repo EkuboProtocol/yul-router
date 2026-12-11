@@ -18,6 +18,8 @@ export const MIN_CALCULATED_AMOUNT_THRESHOLD = minInt128;
 export const MAX_CALCULATED_AMOUNT_THRESHOLD = maxInt128;
 export const MAX_MULTIHOP_LENGTH = 256;
 export const MAX_HOP_LENGTH = 256;
+export const MIN_LIMIT_ORDER_LEVEL = -887228;
+export const MAX_LIMIT_ORDER_LEVEL = 887228;
 export const YUL_ROUTER_ADDRESS: Address =
   "0x03c8B90854b90AA22448b11e885F692972DA441C";
 
@@ -91,7 +93,40 @@ export interface WrapperHop {
   wrapped: Address;
 }
 
-export type Hop = CoreHop | ForwardedHop | SignedExclusiveSwapHop | WrapperHop;
+export interface LimitOrdersHop {
+  type: "limitOrders";
+  /**
+   * The LimitOrders contract that holds the book. It is the Core forward target.
+   */
+  forwardee: Address;
+  token0: Address;
+  token1: Address;
+  /**
+   * First price level the take may fill. A level is 100 ticks, so level `n` is
+   * the price `1.000001 ** (100 * n)` of token0 in token1: one basis point per
+   * level. A take that receives token0 fills asks from `startLevel` up to
+   * `limitLevel`; a take that receives token1 fills bids from `startLevel` down
+   * to `limitLevel`.
+   */
+  startLevel: number;
+  /**
+   * Last price level the take may fill, inclusive. It is the worst price the
+   * hop accepts.
+   */
+  limitLevel: number;
+  /**
+   * Accept a partial fill and account for the amount actually taken.
+   * Only valid for single-hop paths with a nonzero specified amount.
+   */
+  allowPartial?: boolean;
+}
+
+export type Hop =
+  | CoreHop
+  | ForwardedHop
+  | SignedExclusiveSwapHop
+  | WrapperHop
+  | LimitOrdersHop;
 
 export interface MultiHop {
   specifiedAmount: bigint;
@@ -201,10 +236,7 @@ function encodeMultiHop(
     throw new Error(`each multi-hop needs between 1 and ${MAX_HOP_LENGTH} hops`);
   }
 
-  const partialHop = hops.find(
-    (hop) =>
-      (hop.type === "core" || hop.type === "forwarded") && hop.allowPartial,
-  );
+  const partialHop = hops.find((hop) => "allowPartial" in hop && hop.allowPartial);
   if (partialHop && (hops.length !== 1 || specifiedAmount === 0n)) {
     throw new Error(
       "allowPartial is only valid for single-hop paths with a nonzero specifiedAmount",
@@ -215,7 +247,7 @@ function encodeMultiHop(
   const encodedHops: Hex[] = [];
 
   for (const hop of hops) {
-    const { encoded, nextToken } = encodeHop(hop, currentToken);
+    const { encoded, nextToken } = encodeHop(hop, currentToken, specifiedAmount);
     encodedHops.push(encoded);
     currentToken = nextToken;
   }
@@ -234,6 +266,7 @@ function encodeMultiHop(
 function encodeHop(
   hop: Hop,
   currentToken: Address,
+  specifiedAmount: bigint,
 ): { encoded: Hex; nextToken: Address } {
   switch (hop.type) {
     case "core": {
@@ -284,7 +317,64 @@ function encodeHop(
     }
     case "wrapper":
       return encodeWrapperHop(hop, currentToken);
+    case "limitOrders":
+      return encodeLimitOrdersHop(hop, currentToken, specifiedAmount);
   }
+}
+
+function encodeLimitOrdersHop(
+  hop: LimitOrdersHop,
+  currentToken: Address,
+  specifiedAmount: bigint,
+): { encoded: Hex; nextToken: Address } {
+  const forwardee = getAddress(hop.forwardee);
+  if (hexToBigInt(forwardee) === 0n) {
+    throw new Error("limit orders hop needs a nonzero forwardee");
+  }
+  const token0 = getAddress(hop.token0);
+  const token1 = getAddress(hop.token1);
+  const { nextToken } = resolvePoolHop(currentToken, { token0, token1 });
+  const { startLevel, limitLevel } = hop;
+
+  // An exact-out amount is denominated in the token the take receives, so the
+  // take fills asks, in increasing level order, when that token is token0.
+  const isExactOut = specifiedAmount < 0n;
+  const increasing = isExactOut !== (currentToken === token1);
+  const emptyWindow = increasing
+    ? startLevel > limitLevel
+    : startLevel < limitLevel;
+  if (specifiedAmount !== 0n && emptyWindow) {
+    throw new Error(
+      `limit orders hop must have startLevel ${increasing ? "<=" : ">="} limitLevel`,
+    );
+  }
+
+  return {
+    encoded: concatHex([
+      "0x03",
+      encodeAddress(forwardee),
+      encodeAddress(token0),
+      encodeAddress(token1),
+      encodeLevel(startLevel, "startLevel"),
+      encodeLevel(limitLevel, "limitLevel"),
+      // Flag bit 0 accepts a partial fill; the other bits are reserved.
+      hop.allowPartial ? "0x01" : "0x00",
+    ]),
+    nextToken,
+  };
+}
+
+function encodeLevel(level: number, name: string): Hex {
+  if (
+    !Number.isInteger(level) ||
+    level < MIN_LIMIT_ORDER_LEVEL ||
+    level > MAX_LIMIT_ORDER_LEVEL
+  ) {
+    throw new Error(
+      `${name} must be an integer between ${MIN_LIMIT_ORDER_LEVEL} and ${MAX_LIMIT_ORDER_LEVEL}`,
+    );
+  }
+  return numberToHex(BigInt.asUintN(24, BigInt(level)), { size: 3 });
 }
 
 function encodeWrapperHop(
@@ -374,7 +464,10 @@ function encodeDeadline(deadline: number): Hex {
   return numberToHex(deadline, { size: 4 });
 }
 
-function resolvePoolHop(currentToken: Address, poolKey: PoolKey) {
+function resolvePoolHop(
+  currentToken: Address,
+  poolKey: Pick<PoolKey, "token0" | "token1">,
+) {
   const token0 = getAddress(poolKey.token0);
   const token1 = getAddress(poolKey.token1);
   if (hexToBigInt(token0) >= hexToBigInt(token1)) {
