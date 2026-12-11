@@ -424,7 +424,11 @@ object "YulRouter" {
                 validatePartialSwap(allowPartial, hopCount, currentAmount)
                 let isToken1 := resolveDirection(currentToken, token0, token1)
 
-                let update := limitOrdersTake(forwardee, token0, token1, currentAmount, isToken1, shr(8, control))
+                // A hop that must consume its whole input asks the book to keep an input remainder too small to buy
+                // one more unit, which a partial hop gets back instead.
+                let update := limitOrdersTake(
+                    forwardee, token0, token1, currentAmount, or(shl(1, iszero(allowPartial)), isToken1), shr(8, control)
+                )
                 nextAmount, nextToken, specifiedAdjustment :=
                     nextFromUpdate(update, currentAmount, isToken1, token0, token1, allowPartial)
             }
@@ -511,14 +515,15 @@ object "YulRouter" {
                 update := mload(28)
             }
 
-            function limitOrdersTake(forwardee, token0, token1, amount, isToken1, levels) -> update {
+            function limitOrdersTake(forwardee, token0, token1, amount, flags, levels) -> update {
                 mstore(0, 0x101e8952) // forward(address)
                 mstore(32, forwardee)
                 mstore(64, token0)
                 mstore(96, token1)
-                // TakeParameters: amount (int128), reserved (79 bits), isToken1 (bit 48), startLevel, limitLevel.
-                // The shift discards the sign extension of the amount.
-                mstore(128, or(shl(128, amount), or(shl(48, isToken1), levels)))
+                // TakeParameters: amount (int128), reserved (78 bits), consumeAll (bit 49), isToken1 (bit 48),
+                // startLevel, limitLevel. The flags are consumeAll and isToken1, and the shift discards the sign
+                // extension of the amount.
+                mstore(128, or(shl(128, amount), or(shl(48, flags), levels)))
 
                 if iszero(call(gas(), caller(), 0, 28, 132, 28, 64)) {
                     revertExternalCall(0)

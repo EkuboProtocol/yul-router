@@ -117,6 +117,10 @@ export interface LimitOrdersHop {
   /**
    * Accept a partial fill and account for the amount actually taken.
    * Only valid for single-hop paths with a nonzero specified amount.
+   *
+   * An exact input ends once what is left of it cannot buy one more unit of
+   * output inside the window. A partial hop is not charged that remainder.
+   * Any other hop consumes exactly its input: the book keeps the remainder.
    */
   allowPartial?: boolean;
 }

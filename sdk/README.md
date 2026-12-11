@@ -84,6 +84,10 @@ token0 in token1, one basis point per level. A take that receives token0 fills a
 token1 fills bids from `startLevel` down to `limitLevel`. `limitLevel` is the worst price the hop accepts. The encoder
 throws if the window runs against the direction of the take.
 
+An exact input ends once what is left of it cannot buy one more unit of output inside the window. A hop with
+`allowPartial` is not charged that remainder. Any other hop consumes exactly its input and the book keeps the
+remainder, so keep `limitLevel` close to the levels the route expects to fill and set a minimum output.
+
 ```ts
 // Pay token1 for token0: fill asks from level 12 up to level 15.
 const hop = {

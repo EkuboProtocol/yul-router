@@ -1846,6 +1846,35 @@ contract YulRouterTest is Test {
         assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "cost spent");
     }
 
+    /// @dev An exact input that leaves less than the price of one more unit: a hop that must consume its whole input
+    ///      has the book keep it, and a partial hop is not charged it
+    function test_LimitOrdersHopInputRemainder() external {
+        uint256 price = levelToPriceX128(1);
+        // a size whose next unit costs 2 more, so that 1 more of input buys nothing
+        uint256 size = 1 ether;
+        while (mulPriceX128Up(size + 1, price) - mulPriceX128Up(size, price) != 2) size++;
+        uint256 amount = mulPriceX128Up(size, price) + 1;
+        deal(TOKEN1, address(this), amount);
+        IERC20(TOKEN1).approve(router, amount);
+        uint256 token0Before = IERC20(TOKEN0).balanceOf(address(this));
+        uint256 state = vm.snapshotState();
+
+        (bool success, bytes memory returndata) =
+            router.call(_encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(uint128(amount)), 1, 1, 0));
+        assertTrue(success, "whole input");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(amount), int256(size)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "the book kept the remainder");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, size, "token0 received");
+
+        vm.revertToState(state);
+        (success, returndata) =
+            router.call(_encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(uint128(amount)), 1, 1, 1));
+        assertTrue(success, "partial input");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(amount - 1), int256(size)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 1, "the remainder was not spent");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, size, "token0 received");
+    }
+
     /// @dev "Take everything up to a price": an exact output of the smallest int128 with the target as the limit
     function test_LimitOrdersHopTakesEverythingUpToALevel() external {
         uint256 cost = 10 ether + mulPriceX128Up(10 ether, levelToPriceX128(1));
@@ -2056,7 +2085,8 @@ contract YulRouterTest is Test {
         }
 
         // the book reads a take as exactly the two tokens and one TakeParameters word after the forwardee
-        TakeParameters params = createTakeParameters(amount, reverse, startLevel, limitLevel);
+        // and a hop that is not partial asks the book to consume its whole input
+        TakeParameters params = createTakeParameters(amount, reverse, startLevel, limitLevel, flags == 0);
         bytes memory expected =
             bytes.concat(IFlashAccountant.forward.selector, abi.encode(forwardee, TOKEN0, TOKEN1, params));
         assertEq(expected.length, 132, "take calldata length");

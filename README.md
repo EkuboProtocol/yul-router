@@ -107,9 +107,13 @@ receives token1 fills bids in decreasing order and needs `startLevel >= limitLev
 there is no default: `limitLevel` is the worst price the hop accepts, and the book reads no level outside the window.
 Pass the best live level as `startLevel`, read from the book's lens, to keep the take from searching empty levels; a
 stale `startLevel` costs gas or skips better-priced levels but never fills outside the window. If the window holds
-less than the specified amount, the hop reverts with `PartialSwapsDisallowed()` unless `allowPartial` is set. An exact
-input smaller than the price of one unit of output at the last level it reaches is kept by the book, so that a filled
-take always consumes its whole input.
+less than the specified amount, the hop reverts with `PartialSwapsDisallowed()` unless `allowPartial` is set.
+
+An exact input ends once what is left of it cannot buy one more unit of output at the level it just filled or at the
+next level that holds orders. A hop with `allowPartial` is not charged that remainder and reports the input it spent.
+Every other hop must consume exactly its input, so the router sets the take's `consumeAll` flag and the book keeps the
+remainder. The remainder is worth less than one unit of output at a level inside the window: keep `limitLevel` close to
+the levels the route expects to fill, and set a minimum output.
 
 Not supported by design:
 
