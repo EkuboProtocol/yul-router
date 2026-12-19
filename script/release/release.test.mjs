@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile, chmod, copyFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -53,6 +53,7 @@ const DEFAULT_NETWORKS = [
   "eth-hoodi",
   "zksync-sepolia",
   "abstract-testnet",
+  "elysium-mainnet",
 ];
 
 function deployment(network, chainId, overrides = {}) {
@@ -123,6 +124,153 @@ test("deployment trusts a successful Forge script without reading router code af
 
   assert.doesNotMatch(script, /cast code "\$returned_router"/);
   assert.doesNotMatch(script, /no runtime code .* after deployment/);
+});
+
+test("deploy-router resolves Elysium public RPC by default and honors template overrides", async (t) => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), "yul-router-deploy-"));
+  t.after(() => rm(rootDir, { recursive: true, force: true }));
+
+  const binDir = path.join(rootDir, "bin");
+  const scriptReleaseDir = path.join(rootDir, "script", "release");
+  await mkdir(binDir, { recursive: true });
+  await mkdir(scriptReleaseDir, { recursive: true });
+  await copyFile(
+    new URL("./deploy-router.sh", import.meta.url),
+    path.join(scriptReleaseDir, "deploy-router.sh"),
+  );
+  await chmod(path.join(scriptReleaseDir, "deploy-router.sh"), 0o755);
+
+  const networksFile = path.join(scriptReleaseDir, "alchemy-networks.txt");
+  await writeFile(networksFile, "eth-mainnet\nelysium-mainnet\n");
+
+  const rpcLogPath = path.join(rootDir, "rpc.log");
+  await writeFile(
+    path.join(binDir, "cast"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+subcommand="\${1:-}"
+shift || true
+if [[ "$subcommand" == "wallet" ]]; then
+  echo "0x00000C771F6176268D5A9846E0956C3eF58597A1"
+  exit 0
+fi
+rpc_url=""
+args=("$@")
+for ((i = 0; i < \${#args[@]}; i++)); do
+  if [[ "\${args[$i]}" == "--rpc-url" ]]; then
+    rpc_url="\${args[$((i + 1))]}"
+  fi
+done
+echo "cast:$subcommand:$rpc_url" >> "$ MOCK_RPC_LOG"
+case "$subcommand" in
+  chain-id)
+    if [[ "$rpc_url" == *elysium* ]]; then
+      echo "99901"
+    else
+      echo "1"
+    fi
+    ;;
+  code)
+    echo "0x6001"
+    ;;
+  block-number)
+    echo "12345"
+    ;;
+  *)
+    echo "unexpected cast subcommand: $subcommand" >&2
+    exit 1
+    ;;
+esac
+`.replace("$ MOCK_RPC_LOG", "${MOCK_RPC_LOG}"),
+  );
+  await chmod(path.join(binDir, "cast"), 0o755);
+
+  await writeFile(
+    path.join(binDir, "forge"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+rpc_url="offline"
+args=("$@")
+for ((i = 0; i < \${#args[@]}; i++)); do
+  if [[ "\${args[$i]}" == "--rpc-url" ]]; then
+    rpc_url="\${args[$((i + 1))]}"
+  fi
+done
+echo "forge:$rpc_url" >> "\${MOCK_RPC_LOG}"
+echo "router: address ${ROUTER}"
+`,
+  );
+  await chmod(path.join(binDir, "forge"), 0o755);
+
+  const baseEnv = {
+    ...process.env,
+    PATH: `${binDir}:${process.env.PATH}`,
+    ALCHEMY_API_KEY: "test-key",
+    DEPLOYER_PRIVATE_KEY: `0x${"11".repeat(32)}`,
+    MOCK_RPC_LOG: rpcLogPath,
+  };
+  delete baseEnv.ALCHEMY_NETWORKS_FILE;
+  delete baseEnv.ALCHEMY_RPC_URL_TEMPLATE;
+  delete baseEnv.ELYSIUM_RPC_URL;
+
+  await writeFile(rpcLogPath, "");
+  await execFileAsync(
+    path.join(scriptReleaseDir, "deploy-router.sh"),
+    ["0.9.0"],
+    { cwd: rootDir, env: baseEnv },
+  );
+  const defaultLogs = await readFile(rpcLogPath, "utf8");
+  assert.match(defaultLogs, /forge:https:\/\/eth-mainnet\.g\.alchemy\.com\/v2\/test-key/);
+  assert.match(defaultLogs, /forge:https:\/\/rpc\.elysium\.kinetiq\.xyz/);
+  assert.doesNotMatch(defaultLogs, /elysium-mainnet\.g\.alchemy\.com/);
+
+  const verifiedDefault = await verifyReleaseDeployments("0.9.0", {
+    rootDir,
+    networksFile,
+  });
+  assert.deepEqual(
+    verifiedDefault.deployments.map(({ network, chainId }) => [network, chainId]),
+    [
+      ["eth-mainnet", "1"],
+      ["elysium-mainnet", "99901"],
+    ],
+  );
+
+  await writeFile(rpcLogPath, "");
+  await execFileAsync(
+    path.join(scriptReleaseDir, "deploy-router.sh"),
+    ["0.9.1"],
+    {
+      cwd: rootDir,
+      env: { ...baseEnv, ELYSIUM_RPC_URL: "https://custom-elysium.example/rpc" },
+    },
+  );
+  const customElysiumLogs = await readFile(rpcLogPath, "utf8");
+  assert.match(customElysiumLogs, /forge:https:\/\/custom-elysium\.example\/rpc/);
+
+  await writeFile(rpcLogPath, "");
+  await execFileAsync(
+    path.join(scriptReleaseDir, "deploy-router.sh"),
+    ["0.9.2"],
+    {
+      cwd: rootDir,
+      env: {
+        ...baseEnv,
+        ELYSIUM_RPC_URL: "https://custom-elysium.example/rpc",
+        ALCHEMY_RPC_URL_TEMPLATE: "http://127.0.0.1:8545/{network}?k={key}",
+      },
+    },
+  );
+  const templateOverrideLogs = await readFile(rpcLogPath, "utf8");
+  assert.match(
+    templateOverrideLogs,
+    /forge:http:\/\/127\.0\.0\.1:8545\/eth-mainnet\?k=test-key/,
+  );
+  assert.match(
+    templateOverrideLogs,
+    /forge:http:\/\/127\.0\.0\.1:8545\/elysium-mainnet\?k=test-key/,
+  );
+  assert.doesNotMatch(templateOverrideLogs, /custom-elysium\.example|kinetiq\.xyz/);
 });
 
 test("deployment verification returns one shared router address", () => {
@@ -379,8 +527,12 @@ async function packedPackageFixture(t) {
     return tarballPath;
   };
 
-  const verify = (tarballPath, version = "0.8.0") =>
-    verifyPackedPackage(version, tarballPath, { rootDir, networksFile });
+  const verify = (tarballPath, version = "0.8.0", options = {}) =>
+    verifyPackedPackage(version, tarballPath, {
+      rootDir,
+      networksFile,
+      ...options,
+    });
 
   return { rootDir, pack, verify };
 }
@@ -512,6 +664,38 @@ test("packed package verification reuses the all-chain deployment check on the m
   await writeFile(manifestPath, JSON.stringify(manifest));
   await assert.rejects(
     verify(await pack()),
+    /expected 2 deployment records, found 1/,
+  );
+});
+
+test("packed package verification allows newly configured networks only when opted in for pre-release CI", async (t) => {
+  const { rootDir, pack, verify } = await packedPackageFixture(t);
+  const networksFile = path.join(rootDir, "networks.txt");
+  await writeFile(networksFile, "eth-mainnet\nbase-mainnet\nelysium-mainnet\n");
+
+  const tarballPath = await pack();
+  await assert.rejects(
+    verify(tarballPath),
+    /expected 3 deployment records, found 2/,
+  );
+
+  const result = await verify(tarballPath, "0.8.0", {
+    allowPendingNetworks: true,
+  });
+  assert.deepEqual(result.chainIds, ["1", "8453"]);
+
+  const manifestPath = path.join(
+    rootDir,
+    "broadcast",
+    "releases",
+    "v0.8.0",
+    "manifest.json",
+  );
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.deployments.pop();
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await assert.rejects(
+    verify(tarballPath, "0.8.0", { allowPendingNetworks: true }),
     /expected 2 deployment records, found 1/,
   );
 });

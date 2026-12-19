@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { decodeFunctionData, size } from "viem";
+import { toSdkHop } from "../scripts/generate-production-quotes.mjs";
 import {
   encodePoolBalanceUpdate,
   encodeQuoteCalldata,
@@ -813,5 +814,165 @@ describe("limit orders hop", () => {
         ],
       }),
     ).toThrow("limit orders hop needs a nonzero forwardee");
+  });
+});
+
+describe("production quote route node conversion", () => {
+  const limitOrdersAddress = "0x4595274Bb18Aaa81FEFCF9e4dbCB018dd0D4b05A";
+  const adapterAddress = "0x4444444444444444444444444444444444444444";
+
+  it("converts limit_orders route nodes into limitOrders SDK hops", () => {
+    const hop = toSdkHop({
+      limit_orders: {
+        forwardee: limitOrdersAddress,
+        token0: token1,
+        token1: token2,
+        start_level: -12,
+        limit_level: 8,
+        allow_partial: true,
+      },
+    });
+
+    expect(hop).toEqual({
+      type: "limitOrders",
+      forwardee: limitOrdersAddress,
+      token0: token1,
+      token1: token2,
+      startLevel: -12,
+      limitLevel: 8,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        limit_orders: {
+          forwardee: limitOrdersAddress,
+          token0: token1,
+          token1: token2,
+          start_level: 5,
+          limit_level: 0,
+        },
+      }),
+    ).toEqual({
+      type: "limitOrders",
+      forwardee: limitOrdersAddress,
+      token0: token1,
+      token1: token2,
+      startLevel: 5,
+      limitLevel: 0,
+      allowPartial: false,
+    });
+
+    const encoded = encodeRoute({
+      specifiedToken: token2,
+      calculatedToken: token1,
+      specifiedAmount: 100n,
+      calculatedAmountThreshold: 1n,
+      hops: [hop],
+    });
+    expect(encoded).toBe(
+      encodeRoute({
+        specifiedToken: token2,
+        calculatedToken: token1,
+        specifiedAmount: 100n,
+        calculatedAmountThreshold: 1n,
+        hops: [
+          {
+            type: "limitOrders",
+            forwardee: limitOrdersAddress,
+            token0: token1,
+            token1: token2,
+            startLevel: -12,
+            limitLevel: 8,
+            allowPartial: true,
+          },
+        ],
+      }),
+    );
+  });
+
+  it("passes forwardee and allowPartial on swap route nodes", () => {
+    expect(
+      toSdkHop({
+        swap: {
+          type: "core",
+          pool_key: { token0, token1, config },
+          sqrt_ratio_limit: "18446744073709551616",
+          skip_ahead: 2,
+          allow_partial: true,
+        },
+      }),
+    ).toEqual({
+      type: "core",
+      poolKey: { token0, token1, config },
+      sqrtRatioLimit: 18446744073709551616n,
+      skipAhead: 2,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        swap: {
+          type: "forwarded",
+          forwardee: adapterAddress,
+          pool_key: { token0, token1, config: extensionConfig },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 0,
+          allow_partial: true,
+        },
+      }),
+    ).toEqual({
+      type: "forwarded",
+      forwardee: adapterAddress,
+      poolKey: { token0, token1, config: extensionConfig },
+      sqrtRatioLimit: 0n,
+      skipAhead: 0,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        swap: {
+          type: "forwarded",
+          pool_key: { token0, token1, config: extensionConfig },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 1,
+        },
+      }),
+    ).toEqual({
+      type: "forwarded",
+      forwardee: extension,
+      poolKey: { token0, token1, config: extensionConfig },
+      sqrtRatioLimit: 0n,
+      skipAhead: 1,
+      allowPartial: false,
+    });
+  });
+
+  it("converts wrapped_token nodes and rejects unknown route nodes", () => {
+    expect(
+      toSdkHop({
+        wrapped_token: {
+          underlying: token0,
+          wrapped: token1,
+        },
+      }),
+    ).toEqual({
+      type: "wrapper",
+      underlying: token0,
+      wrapped: token1,
+    });
+
+    expect(() => toSdkHop({})).toThrow("unknown quote route node");
+    expect(() =>
+      toSdkHop({
+        swap: {
+          type: "unknown",
+          pool_key: { token0, token1, config },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 0,
+        },
+      }),
+    ).toThrow("unsupported quote swap type: unknown");
   });
 });

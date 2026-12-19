@@ -1,3 +1,5 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { encodeAbiParameters, getAddress, numberToHex } from "viem";
 import { encodeQuoteCalldata, encodeRoutes } from "../src/index.ts";
 
@@ -72,7 +74,54 @@ function extensionFromConfig(config) {
   return getAddress(numberToHex(BigInt(config) >> 96n, { size: 20 }));
 }
 
-function toSdkHop(node) {
+function toSwapHop(swap) {
+  const {
+    type,
+    forwardee,
+    pool_key: poolKey,
+    sqrt_ratio_limit: sqrtRatioLimit,
+    skip_ahead: skipAhead,
+    allow_partial: allowPartial,
+  } = swap;
+  const common = {
+    poolKey,
+    sqrtRatioLimit: BigInt(sqrtRatioLimit),
+    skipAhead,
+    allowPartial: Boolean(allowPartial),
+  };
+
+  if (type === "core") return { type, ...common };
+  if (type === "forwarded") {
+    return {
+      type,
+      forwardee: forwardee ?? extensionFromConfig(poolKey.config),
+      ...common,
+    };
+  }
+  throw new Error(`unsupported quote swap type: ${type}`);
+}
+
+function toLimitOrdersHop(limitOrders) {
+  const {
+    forwardee,
+    token0,
+    token1,
+    start_level: startLevel,
+    limit_level: limitLevel,
+    allow_partial: allowPartial,
+  } = limitOrders;
+  return {
+    type: "limitOrders",
+    forwardee,
+    token0,
+    token1,
+    startLevel,
+    limitLevel,
+    allowPartial: Boolean(allowPartial),
+  };
+}
+
+export function toSdkHop(node) {
   if (node.wrapped_token !== undefined) {
     return {
       type: "wrapper",
@@ -80,30 +129,13 @@ function toSdkHop(node) {
       wrapped: node.wrapped_token.wrapped,
     };
   }
-
-  if (node.swap === undefined) throw new Error("unknown quote route node");
-
-  const {
-    type,
-    pool_key: poolKey,
-    sqrt_ratio_limit: sqrtRatioLimit,
-    skip_ahead: skipAhead,
-  } = node.swap;
-  const common = {
-    poolKey,
-    sqrtRatioLimit: BigInt(sqrtRatioLimit),
-    skipAhead,
-  };
-
-  if (type === "core") return { type, ...common };
-  if (type === "forwarded") {
-    return {
-      type,
-      forwardee: extensionFromConfig(poolKey.config),
-      ...common,
-    };
+  if (node.limit_orders !== undefined) {
+    return toLimitOrdersHop(node.limit_orders);
   }
-  throw new Error(`unsupported quote swap type: ${type}`);
+  if (node.swap !== undefined) {
+    return toSwapHop(node.swap);
+  }
+  throw new Error("unknown quote route node");
 }
 
 function calculatedAmountThreshold(totalCalculated) {
@@ -168,33 +200,42 @@ async function buildCase(request) {
   };
 }
 
-const cases = await Promise.all(requests.map(buildCase));
+async function main() {
+  const cases = await Promise.all(requests.map(buildCase));
 
-process.stdout.write(
-  encodeAbiParameters(
-    [
-      {
-        type: "tuple[]",
-        components: [
-          { name: "name", type: "string" },
-          {
-            name: "blockIdentity",
-            type: "tuple",
-            components: [
-              { name: "number", type: "uint256" },
-              { name: "hash", type: "bytes32" },
-            ],
-          },
-          { name: "inputToken", type: "address" },
-          { name: "outputToken", type: "address" },
-          { name: "specifiedAmount", type: "int256" },
-          { name: "quotedCalculated", type: "int256" },
-          { name: "threshold", type: "int256" },
-          { name: "data", type: "bytes" },
-          { name: "quoteData", type: "bytes" },
-        ],
-      },
-    ],
-    [cases],
-  ),
-);
+  process.stdout.write(
+    encodeAbiParameters(
+      [
+        {
+          type: "tuple[]",
+          components: [
+            { name: "name", type: "string" },
+            {
+              name: "blockIdentity",
+              type: "tuple",
+              components: [
+                { name: "number", type: "uint256" },
+                { name: "hash", type: "bytes32" },
+              ],
+            },
+            { name: "inputToken", type: "address" },
+            { name: "outputToken", type: "address" },
+            { name: "specifiedAmount", type: "int256" },
+            { name: "quotedCalculated", type: "int256" },
+            { name: "threshold", type: "int256" },
+            { name: "data", type: "bytes" },
+            { name: "quoteData", type: "bytes" },
+          ],
+        },
+      ],
+      [cases],
+    ),
+  );
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  await main();
+}

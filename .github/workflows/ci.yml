@@ -68,6 +68,7 @@ jobs:
           pack_dir="$(mktemp -d)"
           tarball="$(npm pack --json --pack-destination "$pack_dir" | jq -r '.[0].filename')"
           node ../script/release/verify-packed-package.mjs \
+            --allow-pending-networks \
             "$(jq -r .version package.json)" \
             "$pack_dir/$tarball"
         working-directory: yul-router/sdk
