@@ -1,16 +1,16 @@
 {
-  "version": "0.8.0",
-  "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+  "version": "0.9.0",
+  "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
   "deployments": [
     {
       "network": "eth-mainnet",
       "chainId": "1",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "26086763",
-      "verifiedAt": "2026-09-30T00:39:19Z",
+      "blockNumber": "26668028",
+      "verifiedAt": "2026-12-20T00:34:02Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -18,12 +18,12 @@
     {
       "network": "eth-sepolia",
       "chainId": "11155111",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "11811171",
-      "verifiedAt": "2026-09-30T00:39:21Z",
+      "blockNumber": "12372905",
+      "verifiedAt": "2026-12-20T00:34:03Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -31,12 +31,12 @@
     {
       "network": "robinhood-mainnet",
       "chainId": "4663",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "76093371",
-      "verifiedAt": "2026-09-30T00:39:22Z",
+      "blockNumber": "142265515",
+      "verifiedAt": "2026-12-20T00:34:03Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -44,12 +44,12 @@
     {
       "network": "robinhood-testnet",
       "chainId": "46630",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "126437791",
-      "verifiedAt": "2026-09-30T00:39:24Z",
+      "blockNumber": "166938258",
+      "verifiedAt": "2026-12-20T00:34:04Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -57,12 +57,12 @@
     {
       "network": "base-mainnet",
       "chainId": "8453",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "51969709",
-      "verifiedAt": "2026-09-30T00:39:25Z",
+      "blockNumber": "72682345",
+      "verifiedAt": "2026-12-20T00:34:04Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -70,12 +70,12 @@
     {
       "network": "base-sepolia",
       "chainId": "84532",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "47480239",
-      "verifiedAt": "2026-09-30T00:39:26Z",
+      "blockNumber": "74024882",
+      "verifiedAt": "2026-12-20T00:34:05Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -83,12 +83,12 @@
     {
       "network": "arb-mainnet",
       "chainId": "42161",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "510192745",
-      "verifiedAt": "2026-09-30T00:39:28Z",
+      "blockNumber": "534919464",
+      "verifiedAt": "2026-12-20T00:34:05Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -96,12 +96,12 @@
     {
       "network": "arb-sepolia",
       "chainId": "421614",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "314123239",
-      "verifiedAt": "2026-09-30T00:39:29Z",
+      "blockNumber": "339170117",
+      "verifiedAt": "2026-12-20T00:34:06Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -109,12 +109,12 @@
     {
       "network": "opt-mainnet",
       "chainId": "10",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "157564996",
-      "verifiedAt": "2026-09-30T00:39:30Z",
+      "blockNumber": "161064034",
+      "verifiedAt": "2026-12-20T00:34:06Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -122,12 +122,12 @@
     {
       "network": "opt-sepolia",
       "chainId": "11155420",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "49463115",
-      "verifiedAt": "2026-09-30T00:39:31Z",
+      "blockNumber": "52962153",
+      "verifiedAt": "2026-12-20T00:34:07Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -135,12 +135,12 @@
     {
       "network": "bnb-mainnet",
       "chainId": "56",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "124814106",
-      "verifiedAt": "2026-09-30T00:39:32Z",
+      "blockNumber": "140353802",
+      "verifiedAt": "2026-12-20T00:34:07Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -148,12 +148,12 @@
     {
       "network": "gnosis-mainnet",
       "chainId": "100",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "48507896",
-      "verifiedAt": "2026-09-30T00:39:35Z",
+      "blockNumber": "49877955",
+      "verifiedAt": "2026-12-20T00:34:08Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -161,12 +161,12 @@
     {
       "network": "unichain-mainnet",
       "chainId": "130",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "59980420",
-      "verifiedAt": "2026-09-30T00:39:39Z",
+      "blockNumber": "66978489",
+      "verifiedAt": "2026-12-20T00:34:08Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -174,12 +174,12 @@
     {
       "network": "unichain-sepolia",
       "chainId": "1301",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "63876356",
-      "verifiedAt": "2026-09-30T00:39:44Z",
+      "blockNumber": "70874421",
+      "verifiedAt": "2026-12-20T00:34:09Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -187,12 +187,12 @@
     {
       "network": "polygon-mainnet",
       "chainId": "137",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "94682430",
-      "verifiedAt": "2026-09-30T00:39:45Z",
+      "blockNumber": "99347550",
+      "verifiedAt": "2026-12-20T00:34:10Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -200,12 +200,12 @@
     {
       "network": "polygon-amoy",
       "chainId": "80002",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "48906368",
-      "verifiedAt": "2026-09-30T00:39:46Z",
+      "blockNumber": "55903992",
+      "verifiedAt": "2026-12-20T00:34:10Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -213,12 +213,12 @@
     {
       "network": "monad-mainnet",
       "chainId": "143",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "109181284",
-      "verifiedAt": "2026-09-30T00:39:48Z",
+      "blockNumber": "132299888",
+      "verifiedAt": "2026-12-20T00:34:11Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -226,12 +226,12 @@
     {
       "network": "worldchain-mainnet",
       "chainId": "480",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "35696575",
-      "verifiedAt": "2026-09-30T00:39:49Z",
+      "blockNumber": "39195606",
+      "verifiedAt": "2026-12-20T00:34:11Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -239,12 +239,12 @@
     {
       "network": "worldchain-sepolia",
       "chainId": "4801",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "35090685",
-      "verifiedAt": "2026-09-30T00:39:54Z",
+      "blockNumber": "38589714",
+      "verifiedAt": "2026-12-20T00:34:12Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -252,12 +252,12 @@
     {
       "network": "megaeth-mainnet",
       "chainId": "4326",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "27931786",
-      "verifiedAt": "2026-09-30T00:39:57Z",
+      "blockNumber": "34929841",
+      "verifiedAt": "2026-12-20T00:34:12Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -265,12 +265,12 @@
     {
       "network": "megaeth-testnet",
       "chainId": "6343",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "31018344",
-      "verifiedAt": "2026-09-30T00:40:01Z",
+      "blockNumber": "38016397",
+      "verifiedAt": "2026-12-20T00:34:13Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -278,12 +278,12 @@
     {
       "network": "ink-mainnet",
       "chainId": "57073",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "57230394",
-      "verifiedAt": "2026-09-30T00:40:05Z",
+      "blockNumber": "64228442",
+      "verifiedAt": "2026-12-20T00:34:13Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -291,12 +291,12 @@
     {
       "network": "ink-sepolia",
       "chainId": "763373",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "61725512",
-      "verifiedAt": "2026-09-30T00:40:08Z",
+      "blockNumber": "68723558",
+      "verifiedAt": "2026-12-20T00:34:14Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
@@ -304,45 +304,41 @@
     {
       "network": "eth-hoodi",
       "chainId": "560048",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "3722013",
-      "verifiedAt": "2026-09-30T00:40:11Z",
+      "blockNumber": "4247629",
+      "verifiedAt": "2026-12-20T00:34:15Z",
       "deployedNow": false,
       "transactionHashes": [],
       "foundryBroadcast": null
     },
     {
-      "network": "zksync-sepolia",
-      "chainId": "300",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
-      "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
-      "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
-      "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "8606779",
-      "verifiedAt": "2026-09-30T00:40:18Z",
-      "deployedNow": true,
-      "transactionHashes": [
-        "0x4de02edc75b89b496e74fac621271ed6c5ba2d3a744fb8fb3bea0cc83fcf065a"
-      ],
-      "foundryBroadcast": "broadcast/releases/v0.8.0/zksync-sepolia.foundry.json"
-    },
-    {
       "network": "abstract-testnet",
       "chainId": "11124",
-      "router": "0x03c8B90854b90AA22448b11e885F692972DA441C",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
       "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
       "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
       "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
-      "blockNumber": "18681000",
-      "verifiedAt": "2026-09-30T00:40:25Z",
-      "deployedNow": true,
-      "transactionHashes": [
-        "0x3feb8c496bfb6063b7f9eddf72089a3e810b28bccefc508e69bf6f6ddf727dc0"
-      ],
-      "foundryBroadcast": "broadcast/releases/v0.8.0/abstract-testnet.foundry.json"
+      "blockNumber": "18952079",
+      "verifiedAt": "2026-12-20T00:34:15Z",
+      "deployedNow": false,
+      "transactionHashes": [],
+      "foundryBroadcast": null
+    },
+    {
+      "network": "elysium-mainnet",
+      "chainId": "99901",
+      "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
+      "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
+      "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+      "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
+      "blockNumber": "28066819",
+      "verifiedAt": "2026-12-20T00:34:18Z",
+      "deployedNow": false,
+      "transactionHashes": [],
+      "foundryBroadcast": null
     }
   ]
 }

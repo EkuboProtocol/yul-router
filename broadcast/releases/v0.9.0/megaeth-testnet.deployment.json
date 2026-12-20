@@ -1,0 +1,13 @@
+{
+  "network": "megaeth-testnet",
+  "chainId": "6343",
+  "router": "0xaFD6eBC00c04c5162E86AB0A7EF3CA3e7cB08aa6",
+  "canonicalCore": "0x00000000000014aA86C5d3c41765bb24e11bd701",
+  "deterministicDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+  "broadcaster": "0x00000C771F6176268D5A9846E0956C3eF58597A1",
+  "blockNumber": "38016397",
+  "verifiedAt": "2026-12-20T00:34:13Z",
+  "deployedNow": false,
+  "transactionHashes": [],
+  "foundryBroadcast": null
+}
