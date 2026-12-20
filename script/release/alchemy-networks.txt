@@ -25,6 +25,5 @@ megaeth-testnet
 ink-mainnet
 ink-sepolia
 eth-hoodi
-zksync-sepolia
 abstract-testnet
 elysium-mainnet

@@ -94,16 +94,28 @@ export async function loadVerifiedManifest(
     const currentDeployments = Array.isArray(current.deployments)
       ? current.deployments
       : [];
+    const retiredNetworks = [];
     for (const record of currentDeployments) {
-      if (!record || typeof record !== "object" || !configuredSet.has(record.network)) {
+      if (
+        !record ||
+        typeof record !== "object" ||
+        typeof record.network !== "string" ||
+        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(record.network)
+      ) {
         throw new Error(`unexpected deployment network: ${record?.network}`);
+      }
+      if (!configuredSet.has(record.network) && !retiredNetworks.includes(record.network)) {
+        retiredNetworks.push(record.network);
       }
     }
     const recordedSet = new Set(currentDeployments.map(({ network }) => network));
-    expectedNetworks = configuredNetworks.filter((network) => recordedSet.has(network));
-    if (expectedNetworks.length === 0) {
+    const activeRecordedNetworks = configuredNetworks.filter((network) =>
+      recordedSet.has(network),
+    );
+    if (activeRecordedNetworks.length === 0) {
       throw new Error("broadcast/deployments.json has no deployment records");
     }
+    expectedNetworks = [...activeRecordedNetworks, ...retiredNetworks];
     verifyDeploymentRecords(expectedNetworks, currentDeployments);
   }
 

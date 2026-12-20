@@ -78,6 +78,10 @@ gas_estimate_multiplier_for() {
     # Keep the product under MegaETH's 1B per-transaction gas cap: larger
     # multipliers were rejected with "exceeds max transaction gas limit".
     megaeth-mainnet | megaeth-testnet) printf '300' ;;
+    # Hoodi activates Glamsterdam state-creation gas repricing (~4.49M gas to
+    # deploy YulRouter), while Foundry 1.7.1's local revm simulation still uses
+    # Osaka gas costs (~683k gas). 7x gives ~4.78M gas so CREATE2 succeeds.
+    eth-hoodi) printf '700' ;;
     *) printf '130' ;;
   esac
 }
