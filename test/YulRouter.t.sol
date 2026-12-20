@@ -2,6 +2,8 @@
 pragma solidity ^0.8.30;
 
 import {Core} from "ekubo/Core.sol";
+import {LimitOrders} from "ekubo/LimitOrders.sol";
+import {LimitOrdersManager} from "ekubo/LimitOrdersManager.sol";
 import {Positions} from "ekubo/Positions.sol";
 import {TokenWrapper} from "ekubo/TokenWrapper.sol";
 import {MEVCapture, mevCaptureCallPoints} from "ekubo/extensions/MEVCapture.sol";
@@ -9,22 +11,28 @@ import {SignedExclusiveSwap} from "ekubo/extensions/SignedExclusiveSwap.sol";
 import {Ve33} from "ekubo/extensions/Ve33.sol";
 import {ICore} from "ekubo/interfaces/ICore.sol";
 import {IFlashAccountant} from "ekubo/interfaces/IFlashAccountant.sol";
+import {ILimitOrders} from "ekubo/interfaces/ILimitOrders.sol";
 import {ISignedExclusiveSwap} from "ekubo/interfaces/extensions/ISignedExclusiveSwap.sol";
 import {CoreLib} from "ekubo/libraries/CoreLib.sol";
 import {FlashAccountantLib} from "ekubo/libraries/FlashAccountantLib.sol";
+import {LimitOrdersLib} from "ekubo/libraries/LimitOrdersLib.sol";
 import {SignedExclusiveSwapLib} from "ekubo/libraries/SignedExclusiveSwapLib.sol";
+import {InvalidLevel, divPriceX128Down, levelToPriceX128, mulPriceX128Up} from "ekubo/math/levels.sol";
 import {tickToSqrtRatio} from "ekubo/math/ticks.sol";
 import {Bitmap} from "ekubo/types/bitmap.sol";
 import {ControllerAddress} from "ekubo/types/controllerAddress.sol";
+import {LevelHead} from "ekubo/types/levelHead.sol";
 import {Locker} from "ekubo/types/locker.sol";
 import {PoolBalanceUpdate} from "ekubo/types/poolBalanceUpdate.sol";
 import {PoolConfig} from "ekubo/types/poolConfig.sol";
 import {PoolId} from "ekubo/types/poolId.sol";
 import {PoolKey} from "ekubo/types/poolKey.sol";
 import {PoolState} from "ekubo/types/poolState.sol";
+import {createSetParameters} from "ekubo/types/setParameters.sol";
 import {SignedSwapMeta, createSignedSwapMeta} from "ekubo/types/signedSwapMeta.sol";
 import {SqrtRatio} from "ekubo/types/sqrtRatio.sol";
 import {SwapParameters, createSwapParameters} from "ekubo/types/swapParameters.sol";
+import {TakeParameters, createTakeParameters} from "ekubo/types/takeParameters.sol";
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {ERC20} from "solady/tokens/ERC20.sol";
@@ -193,6 +201,7 @@ contract YulRouterTest is Test {
     using CoreLib for ICore;
     using FlashAccountantLib for ICore;
     using SignedExclusiveSwapLib for *;
+    using LimitOrdersLib for ILimitOrders;
 
     error DelegateCall();
     error InvalidCaller();
@@ -211,6 +220,7 @@ contract YulRouterTest is Test {
     address private constant WRAPPED_TOKEN0 = 0x3333333333333333333333333333333333333333;
     address private constant VE33 = 0xd100000000000000000000000000000000000000;
     address private constant SIGNED_EXCLUSIVE_SWAP = 0x5500000000000000000000000000000000000000;
+    address private constant LIMIT_ORDERS = 0x6600000000000000000000000000000000000000;
 
     uint128 private constant POSITION_AMOUNT = 100_000 ether;
     uint128 private constant SWAP_AMOUNT = 1 ether;
@@ -226,6 +236,7 @@ contract YulRouterTest is Test {
     Positions private positions;
     MEVCapture private mevCapture;
     SignedExclusiveSwap private signedExclusiveSwap;
+    LimitOrdersManager private limitOrdersManager;
     address private router;
     address private forwardTarget;
     bytes private forwardData;
@@ -243,6 +254,7 @@ contract YulRouterTest is Test {
         bytes signedExclusiveSwap;
         bytes multiMultiHop;
         bytes coreDeadline;
+        bytes limitOrders;
     }
 
     function setUp() public {
@@ -267,6 +279,17 @@ contract YulRouterTest is Test {
 
         PoolKey memory key = _poolKey();
         _initializeAndSeed(key);
+
+        // The limit order book of the same pair. Resting orders here rather than in each test makes their storage
+        // part of the state a test starts from, so the gas snapshots price a take as a later transaction would.
+        deployCodeTo("LimitOrders.sol:LimitOrders", abi.encode(CORE), LIMIT_ORDERS);
+        limitOrdersManager = new LimitOrdersManager(CORE, ILimitOrders(LIMIT_ORDERS), address(this));
+        // asks sell token0 at a price of 1 and one level above; bids sell token1 at a price of 1 and below
+        _rest(false, 0, 10 ether);
+        _rest(false, 1, 10 ether);
+        _rest(true, 0, 10 ether);
+        _rest(true, -1, 0.5 ether);
+        _rest(true, -2, 10 ether);
     }
 
     function test_SwapExactInCoreHop() external {
@@ -364,7 +387,7 @@ contract YulRouterTest is Test {
 
     function test_SwapExactInSignedExclusiveSwapHop() external {
         PoolKey memory key = _signedExclusiveSwapPoolKey();
-        signedExclusiveSwap.initializePool(key, 0, controller);
+        signedExclusiveSwap.initializePool(key, 0, controller, 0);
         _seedInitializedPool(key);
 
         uint64 nonce = 123;
@@ -396,7 +419,7 @@ contract YulRouterTest is Test {
 
     function testFuzz_SignedSwapDirections(uint128 rawAmount, bool reverse, bool exactOutput) external {
         PoolKey memory key = _signedExclusiveSwapPoolKey();
-        signedExclusiveSwap.initializePool(key, 0, controller);
+        signedExclusiveSwap.initializePool(key, 0, controller, 0);
         _seedInitializedPool(key);
         SignedSwapMeta meta =
             createSignedSwapMeta(router, uint32(block.timestamp + 1 hours), SIGNED_EXCLUSIVE_SWAP_FEE, 123);
@@ -480,7 +503,7 @@ contract YulRouterTest is Test {
 
     function testRevert_SignedExclusiveSwapHopRejectsUnauthorizedLocker() external {
         PoolKey memory key = _signedExclusiveSwapPoolKey();
-        signedExclusiveSwap.initializePool(key, 0, controller);
+        signedExclusiveSwap.initializePool(key, 0, controller, 0);
         _seedInitializedPool(key);
 
         SignedSwapMeta meta = createSignedSwapMeta(
@@ -589,7 +612,7 @@ contract YulRouterTest is Test {
         _executeSdkSwap("sdk_ve33_hop", c.ve33, TOKEN0, TOKEN1, SWAP_AMOUNT);
 
         key = _signedExclusiveSwapPoolKey();
-        signedExclusiveSwap.initializePool(key, 0, controller);
+        signedExclusiveSwap.initializePool(key, 0, controller, 0);
         _seedInitializedPool(key);
         _executeSdkSwap("sdk_signed_exclusive_swap_hop", c.signedExclusiveSwap, TOKEN0, TOKEN1, SWAP_AMOUNT);
 
@@ -1725,6 +1748,459 @@ contract YulRouterTest is Test {
         }
     }
 
+    function test_LimitOrdersHopExactIn() external {
+        // fills the ask at level 0, a price of exactly 1
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, int128(SWAP_AMOUNT), int128(SWAP_AMOUNT), 0, 0, 0);
+
+        deal(TOKEN1, address(this), SWAP_AMOUNT);
+        IERC20(TOKEN1).approve(router, SWAP_AMOUNT);
+        uint256 token0Before = IERC20(TOKEN0).balanceOf(address(this));
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router", "hand_limit_orders_hop");
+        assertTrue(success, "router call");
+
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(uint256(SWAP_AMOUNT)), int256(uint256(SWAP_AMOUNT))));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "token1 spent");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, SWAP_AMOUNT, "token0 received");
+        assertEq(_remaining(false, 0), 9 ether, "level remaining");
+    }
+
+    function test_LimitOrdersHopExactOut() external {
+        // the window starts above the ask at level 0, so the taker pays the price of level 1, rounded up
+        uint256 cost = mulPriceX128Up(SWAP_AMOUNT, levelToPriceX128(1));
+        assertGt(cost, SWAP_AMOUNT, "level 1 is above a price of 1");
+        bytes memory data =
+            _encodeLimitOrdersRoute(TOKEN0, TOKEN1, -int128(uint128(cost)), -int128(SWAP_AMOUNT), 1, 5, 0);
+
+        deal(TOKEN1, address(this), cost);
+        IERC20(TOKEN1).approve(router, cost);
+        uint256 token0Before = IERC20(TOKEN0).balanceOf(address(this));
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router", "hand_limit_orders_hop_exact_out");
+        assertTrue(success, "router call");
+
+        assertEq(returndata, abi.encode(TOKEN0, TOKEN1, -int256(uint256(SWAP_AMOUNT)), -int256(cost)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "token1 spent");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, SWAP_AMOUNT, "token0 received");
+        assertEq(_remaining(false, 0), 10 ether, "level before the window is untouched");
+        assertEq(_remaining(false, 1), 9 ether, "level remaining");
+
+        // one wei less than the cost fails the slippage check
+        data = _encodeLimitOrdersRoute(TOKEN0, TOKEN1, -int128(uint128(cost)) + 1, -int128(SWAP_AMOUNT), 1, 5, 0);
+        (success, returndata) = router.call(data);
+        assertFalse(success, "slippage");
+        assertEq(returndata, abi.encodeWithSelector(SlippageCheckFailed.selector, -int256(cost)));
+    }
+
+    function test_LimitOrdersHopFillsBidsDownwards() external {
+        // an exact input of token0 fills the bid at level -1 in full, then spends the rest at level -2
+        uint256 firstCost = mulPriceX128Up(0.5 ether, levelToPriceX128(1));
+        uint256 secondFill = divPriceX128Down(SWAP_AMOUNT - firstCost, levelToPriceX128(2));
+        uint256 expected = 0.5 ether + secondFill;
+
+        bytes memory data =
+            _encodeLimitOrdersRoute(TOKEN0, TOKEN1, int128(uint128(expected)), int128(SWAP_AMOUNT), -1, -2, 0);
+
+        deal(TOKEN0, address(this), SWAP_AMOUNT);
+        IERC20(TOKEN0).approve(router, SWAP_AMOUNT);
+        uint256 token1Before = IERC20(TOKEN1).balanceOf(address(this));
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router", "hand_limit_orders_hop_two_levels");
+        assertTrue(success, "router call");
+
+        assertEq(returndata, abi.encode(TOKEN0, TOKEN1, int256(uint256(SWAP_AMOUNT)), int256(expected)));
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)), 0, "token0 spent");
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)) - token1Before, expected, "token1 received");
+        assertEq(_remaining(true, -1), 0, "better bid filled");
+        assertEq(_remaining(true, -2), 10 ether - secondFill, "worse bid partly filled");
+    }
+
+    function test_LimitOrdersHopStopsAtLimitLevel() external {
+        // the window ends at level 0, which holds 10 of the 13 the taker wants
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, 13 ether, 0, 0, 0);
+        deal(TOKEN1, address(this), 13 ether);
+        IERC20(TOKEN1).approve(router, 13 ether);
+        _assertRouterReverts(data, PartialSwapsDisallowed.selector);
+
+        // with the partial flag the route reports what was taken, and settles only that
+        data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, 13 ether, 0, 0, 1);
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router_partial", "limit_orders_input");
+        assertTrue(success, "partial exact input");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(10 ether), int256(10 ether)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 3 ether, "only the filled input is spent");
+        assertEq(_remaining(false, 0), 0, "level at the limit is exhausted");
+        assertEq(_remaining(false, 1), 10 ether, "level past the limit is untouched");
+
+        // an exact output behaves the same: 10 of the 15 requested are left up to level 1
+        uint256 cost = mulPriceX128Up(10 ether, levelToPriceX128(1));
+        data = _encodeLimitOrdersRoute(TOKEN0, TOKEN1, type(int128).min, -15 ether, 0, 1, 1);
+        deal(TOKEN1, address(this), cost);
+        IERC20(TOKEN1).approve(router, cost);
+        (success, returndata) = router.call(data);
+        assertTrue(success, "partial exact output");
+        assertEq(returndata, abi.encode(TOKEN0, TOKEN1, -int256(10 ether), -int256(cost)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "cost spent");
+    }
+
+    /// @dev An exact input that leaves less than the price of one more unit: a hop that must consume its whole input
+    ///      has the book keep it, and a partial hop is not charged it
+    function test_LimitOrdersHopInputRemainder() external {
+        uint256 price = levelToPriceX128(1);
+        // a size whose next unit costs 2 more, so that 1 more of input buys nothing
+        uint256 size = 1 ether;
+        while (mulPriceX128Up(size + 1, price) - mulPriceX128Up(size, price) != 2) size++;
+        uint256 amount = mulPriceX128Up(size, price) + 1;
+        deal(TOKEN1, address(this), amount);
+        IERC20(TOKEN1).approve(router, amount);
+        uint256 token0Before = IERC20(TOKEN0).balanceOf(address(this));
+        uint256 state = vm.snapshotState();
+
+        (bool success, bytes memory returndata) =
+            router.call(_encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(uint128(amount)), 1, 1, 0));
+        assertTrue(success, "whole input");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(amount), int256(size)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "the book kept the remainder");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, size, "token0 received");
+
+        vm.revertToState(state);
+        (success, returndata) =
+            router.call(_encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(uint128(amount)), 1, 1, 1));
+        assertTrue(success, "partial input");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(amount - 1), int256(size)));
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 1, "the remainder was not spent");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, size, "token0 received");
+    }
+
+    /// @dev "Take everything up to a price": an exact output of the smallest int128 with the target as the limit
+    function test_LimitOrdersHopTakesEverythingUpToALevel() external {
+        uint256 cost = 10 ether + mulPriceX128Up(10 ether, levelToPriceX128(1));
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN0, TOKEN1, type(int128).min, type(int128).min, 0, 1, 1);
+        deal(TOKEN1, address(this), cost);
+        IERC20(TOKEN1).approve(router, cost);
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router_partial", "limit_orders_output");
+        assertTrue(success, "sweep");
+        assertEq(returndata, abi.encode(TOKEN0, TOKEN1, -int256(20 ether), -int256(cost)));
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)), 20 ether, "both ask levels received");
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), 0, "cost spent");
+        assertEq(_remaining(false, 0), 0, "level 0 exhausted");
+        assertEq(_remaining(false, 1), 0, "level 1 exhausted");
+    }
+
+    function test_LimitOrdersHopOnEmptyWindowTakesNothing() external {
+        // no ask rests at levels 50 through 100
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 50, 100, 0);
+        _assertRouterReverts(data, PartialSwapsDisallowed.selector);
+
+        data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 50, 100, 1);
+        (bool success, bytes memory returndata) = router.call(data);
+        assertTrue(success, "empty partial take");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(0), int256(0)));
+
+        // a window whose start is past its limit is empty too, even though asks rest inside it
+        data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 1, 0, 1);
+        (success, returndata) = router.call(data);
+        assertTrue(success, "reversed window");
+        assertEq(returndata, abi.encode(TOKEN1, TOKEN0, int256(0), int256(0)));
+    }
+
+    function testRevert_LimitOrdersPartialMustBeSingleHopWithNonzeroAmount() external {
+        _initializeAndSeed(_poolKey(TOKEN0, TOKEN2));
+
+        bytes memory data = bytes.concat(
+            _encodeRouteHeader(TOKEN1, TOKEN2, 0, int128(SWAP_AMOUNT), 2),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, 0, 0, 1),
+            _encodeSwapHop(bytes1(uint8(0)), address(0), _poolKey(TOKEN0, TOKEN2))
+        );
+        _assertRouterReverts(data, InvalidRoute.selector);
+
+        data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, 0, 0, 0, 1);
+        _assertRouterReverts(data, InvalidRoute.selector);
+    }
+
+    function test_LimitOrdersHopBeforeAndAfterCoreHop() external {
+        _initializeAndSeed(_poolKey(TOKEN0, TOKEN2));
+
+        // token1 -> token0 on the book, then token0 -> token2 in a pool
+        bytes memory data = bytes.concat(
+            _encodeRouteHeader(TOKEN1, TOKEN2, 1, int128(SWAP_AMOUNT), 2),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, 0, 0, 0),
+            _encodeSwapHop(bytes1(uint8(0)), address(0), _poolKey(TOKEN0, TOKEN2))
+        );
+        deal(TOKEN1, address(this), SWAP_AMOUNT);
+        IERC20(TOKEN1).approve(router, SWAP_AMOUNT);
+        uint256 token2Before = IERC20(TOKEN2).balanceOf(address(this));
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router", "hand_limit_orders_then_core_hop");
+        assertTrue(success, "book then pool");
+        (,, int256 specified, int256 calculated) = _decodeRouteResult(returndata);
+        assertEq(specified, int256(uint256(SWAP_AMOUNT)), "specified amount");
+        assertGt(calculated, 0, "calculated amount");
+        assertEq(IERC20(TOKEN2).balanceOf(address(this)) - token2Before, uint256(calculated), "token2 received");
+        assertEq(_remaining(false, 0), 9 ether, "ask filled by the first hop");
+
+        // an exact output of token1 runs the hops from the output: token1 from the book, paid in token2 via the pool
+        data = bytes.concat(
+            _encodeRouteHeader(TOKEN1, TOKEN2, type(int128).min, -int128(SWAP_AMOUNT), 2),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, 0, 0, 0),
+            _encodeSwapHop(bytes1(uint8(0)), address(0), _poolKey(TOKEN0, TOKEN2))
+        );
+        deal(TOKEN2, address(this), 2 ether);
+        IERC20(TOKEN2).approve(router, 2 ether);
+        uint256 token1Before = IERC20(TOKEN1).balanceOf(address(this));
+
+        (success, returndata) = router.call(data);
+        assertTrue(success, "pool then book");
+        (,, specified, calculated) = _decodeRouteResult(returndata);
+        assertEq(specified, -int256(uint256(SWAP_AMOUNT)), "specified output");
+        assertLt(calculated, 0, "calculated input");
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)) - token1Before, SWAP_AMOUNT, "token1 received");
+        assertEq(2 ether - IERC20(TOKEN2).balanceOf(address(this)), uint256(-calculated), "token2 spent");
+        assertEq(_remaining(true, 0), 9 ether, "bid filled by the last hop");
+    }
+
+    function test_SplitBetweenPoolAndLimitOrders() external {
+        // two paths of the same pair under one lock: one through the pool, one through the book
+        bytes memory data = bytes.concat(
+            bytes1(uint8(1)),
+            bytes1(uint8(1)),
+            bytes20(TOKEN1),
+            bytes20(TOKEN0),
+            bytes16(_encodeInt128(1)),
+            bytes20(address(this)),
+            bytes16(_encodeInt128(int128(SWAP_AMOUNT))),
+            bytes1(uint8(0)),
+            _encodeSwapHop(bytes1(uint8(0)), address(0), _poolKey()),
+            bytes16(_encodeInt128(int128(SWAP_AMOUNT))),
+            bytes1(uint8(0)),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, 0, 0, 0)
+        );
+        deal(TOKEN1, address(this), 2 * SWAP_AMOUNT);
+        IERC20(TOKEN1).approve(router, 2 * SWAP_AMOUNT);
+        uint256 token0Before = IERC20(TOKEN0).balanceOf(address(this));
+
+        (bool success, bytes memory returndata) = router.call(data);
+        vm.snapshotGasLastCall("yul_router", "hand_split_core_and_limit_orders");
+        assertTrue(success, "split route");
+        (,, int256 specified, int256 calculated) = _decodeRouteResult(returndata);
+        assertEq(specified, int256(uint256(2 * SWAP_AMOUNT)), "specified amount");
+        // the book pays exactly 1 for 1, the pool slightly less
+        assertGt(calculated, int256(uint256(SWAP_AMOUNT)), "more than the book alone");
+        assertLt(calculated, int256(uint256(2 * SWAP_AMOUNT)), "less than two fills at a price of 1");
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)) - token0Before, uint256(calculated), "token0 received");
+        assertEq(_remaining(false, 0), 9 ether, "book path filled");
+    }
+
+    function testFuzz_LimitOrdersRouteModesAgree(uint128 rawAmount, uint8 flags, bool reverse, bool exactOutput)
+        external
+    {
+        for (int24 i = 0; i < 3; i++) {
+            _rest(false, i * 150, 10 ether);
+            _rest(true, -1 - i * 150, 10 ether);
+        }
+        bytes32 fingerprintBefore = _bookFingerprint();
+
+        // every amount is fillable: 30 of each token rest, at prices within 4% of 1
+        int128 amount = int128(uint128(bound(rawAmount, 1, 1 ether)));
+        address specified = reverse ? TOKEN1 : TOKEN0;
+        address calculated = reverse ? TOKEN0 : TOKEN1;
+        // asks are taken upwards by whoever receives token0, bids downwards
+        bool increasing = exactOutput != reverse;
+        bytes memory data = _encodeLimitOrdersRoute(
+            specified,
+            calculated,
+            exactOutput ? type(int128).min : int128(0),
+            exactOutput ? -amount : amount,
+            increasing ? int24(-400) : int24(400),
+            increasing ? int24(400) : int24(-400),
+            0
+        );
+        if (flags & 1 == 0) data = _withoutRecipient(data);
+        if (flags & 2 != 0) data = _withDeadline(data, uint32(block.timestamp));
+
+        deal(TOKEN0, address(this), POSITION_AMOUNT);
+        deal(TOKEN1, address(this), POSITION_AMOUNT);
+        IERC20(TOKEN0).approve(router, POSITION_AMOUNT);
+        IERC20(TOKEN1).approve(router, POSITION_AMOUNT);
+
+        (bool quoteSuccess, bytes memory quoteResult) = router.call(abi.encodeWithSelector(QUOTE_SELECTOR, data));
+        assertTrue(quoteSuccess, "quote call");
+        (,, int256 specifiedAmount, int256 calculatedAmount) = _decodeRouteResult(quoteResult);
+        assertEq(specifiedAmount, exactOutput ? -int256(amount) : int256(amount), "specified amount");
+        if (exactOutput) assertLt(calculatedAmount, 0, "calculated input");
+        else assertGe(calculatedAmount, 0, "calculated output");
+        assertEq(_bookFingerprint(), fingerprintBefore, "a quote leaves the book unchanged");
+
+        uint256 state = vm.snapshotState();
+        (bool directSuccess, bytes memory directResult) = router.call(data);
+        assertTrue(directSuccess, "direct call");
+        assertEq(directResult, quoteResult, "direct and quote result");
+        uint256 balance0 = IERC20(TOKEN0).balanceOf(address(this));
+        uint256 balance1 = IERC20(TOKEN1).balanceOf(address(this));
+        bytes32 fingerprint = _bookFingerprint();
+        assertTrue(fingerprint != fingerprintBefore, "the take changed the book");
+
+        assertTrue(vm.revertToState(state), "restore state");
+        forwardTarget = router;
+        forwardData = data;
+        CORE.lock();
+        assertEq(
+            abi.encode(forwardSpecifiedToken, forwardCalculatedToken, forwardSpecifiedAmount, forwardCalculatedAmount),
+            quoteResult,
+            "forward and quote result"
+        );
+        assertEq(IERC20(TOKEN0).balanceOf(address(this)), balance0, "token0 balance");
+        assertEq(IERC20(TOKEN1).balanceOf(address(this)), balance1, "token1 balance");
+        assertEq(_bookFingerprint(), fingerprint, "book state");
+    }
+
+    function testFuzz_LimitOrdersHopEncoding(
+        int128 amount,
+        int24 startLevel,
+        int24 limitLevel,
+        uint8 flags,
+        bool reverse,
+        address forwardee
+    ) external {
+        bytes memory data = bytes.concat(
+            bytes1(0),
+            bytes1(0),
+            bytes20(reverse ? TOKEN1 : TOKEN0),
+            bytes20(reverse ? TOKEN0 : TOKEN1),
+            bytes16(_encodeInt128(amount < 0 ? type(int128).min : int128(0))),
+            bytes16(_encodeInt128(amount)),
+            bytes1(0),
+            _encodeLimitOrdersHop(forwardee, TOKEN0, TOKEN1, startLevel, limitLevel, flags)
+        );
+        // flag bits above the partial-fill bit are reserved, and a partial fill needs a nonzero amount
+        if (flags > 1 || (flags == 1 && amount == 0)) {
+            _assertRouterReverts(abi.encodeWithSelector(QUOTE_SELECTOR, data), InvalidRoute.selector);
+            return;
+        }
+
+        // the book reads a take as exactly the two tokens and one TakeParameters word after the forwardee
+        // and a hop that is not partial asks the book to consume its whole input
+        TakeParameters params = createTakeParameters(amount, reverse, startLevel, limitLevel, flags == 0);
+        bytes memory expected =
+            bytes.concat(IFlashAccountant.forward.selector, abi.encode(forwardee, TOKEN0, TOKEN1, params));
+        assertEq(expected.length, 132, "take calldata length");
+        bytes32 update =
+            reverse ? bytes32(uint256(_encodeInt128(amount))) : bytes32(uint256(_encodeInt128(amount)) << 128);
+        vm.mockCall(CORE_ADDRESS, expected, abi.encode(update));
+        vm.expectCall(CORE_ADDRESS, expected);
+        (bool success, bytes memory result) = router.call(abi.encodeWithSelector(QUOTE_SELECTOR, data));
+        assertTrue(success, "encoded take");
+        assertEq(result, abi.encode(reverse ? TOKEN1 : TOKEN0, reverse ? TOKEN0 : TOKEN1, int256(amount), int256(0)));
+    }
+
+    function testFuzz_LimitOrdersUpdateValidation(
+        int128 amount,
+        int128 delta0,
+        int128 delta1,
+        bool reverse,
+        bool allowPartial,
+        bool validFill
+    ) external {
+        if (validFill) {
+            int256 magnitude = amount < 0 ? -int256(amount) : int256(amount);
+            int256 filled = allowPartial ? int256(uint256(uint128(delta0)) % (uint256(magnitude) + 1)) : magnitude;
+            if (amount < 0) filled = -filled;
+            if (reverse) delta1 = int128(filled);
+            else delta0 = int128(filled);
+        }
+        bytes memory data = _encodeLimitOrdersRoute(
+            reverse ? TOKEN1 : TOKEN0,
+            reverse ? TOKEN0 : TOKEN1,
+            amount < 0 ? type(int128).min : int128(0),
+            amount,
+            0,
+            0,
+            allowPartial ? 1 : 0
+        );
+        bytes32 update = bytes32((uint256(_encodeInt128(delta0)) << 128) | _encodeInt128(delta1));
+        vm.mockCall(CORE_ADDRESS, abi.encodeWithSelector(IFlashAccountant.forward.selector), abi.encode(update));
+        (bool success, bytes memory result) = router.call(abi.encodeWithSelector(QUOTE_SELECTOR, data));
+        int256 specified = reverse ? int256(delta1) : int256(delta0);
+        int256 calculated = -(reverse ? int256(delta0) : int256(delta1));
+        bool valid = allowPartial
+            ? (amount < 0 ? specified >= amount && specified <= 0 : specified >= 0 && specified <= amount)
+            : specified == amount;
+        if (allowPartial && amount == 0) {
+            assertFalse(success);
+            assertEq(result, abi.encodeWithSelector(InvalidRoute.selector));
+        } else if (!valid) {
+            assertFalse(success);
+            assertEq(result, abi.encodeWithSelector(PartialSwapsDisallowed.selector));
+        } else if (amount >= 0 && calculated < 0) {
+            assertFalse(success);
+            assertEq(result, abi.encodeWithSelector(SlippageCheckFailed.selector, calculated));
+        } else {
+            assertTrue(success);
+            assertEq(result, abi.encode(reverse ? TOKEN1 : TOKEN0, reverse ? TOKEN0 : TOKEN1, specified, calculated));
+        }
+    }
+
+    function testFuzz_LimitOrdersHopLengthIsExact(uint8 length, uint8 mode) external {
+        deal(TOKEN1, address(this), SWAP_AMOUNT);
+        IERC20(TOKEN1).approve(router, SWAP_AMOUNT);
+
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 0, 0, 0);
+        // the route ends with the 68 bytes of the hop, hop type included
+        uint256 hopStart = data.length - 68;
+        // at least the hop type byte, so that the hop is read as a limit orders hop
+        uint256 newLength = hopStart + bound(length, 1, 69);
+        bytes memory changed = new bytes(newLength);
+        for (uint256 i; i < newLength; ++i) {
+            changed[i] = i < data.length ? data[i] : bytes1(0);
+        }
+
+        (bool success, bytes memory returndata) = _callInMode(changed, mode);
+        if (newLength == data.length) {
+            assertTrue(success, "complete hop");
+        } else {
+            assertFalse(success, "truncated or extended hop");
+            assertEq(returndata, abi.encodeWithSelector(InvalidRoute.selector));
+        }
+    }
+
+    function testRevert_LimitOrdersHopDisconnected() external {
+        bytes memory data = bytes.concat(
+            _encodeRouteHeader(TOKEN2, TOKEN0, 0, int128(SWAP_AMOUNT), 1),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, 0, 0, 0)
+        );
+        _assertRouterReverts(data, InvalidRoute.selector);
+    }
+
+    function testRevert_LimitOrdersHopBubblesBookErrors() external {
+        // a level outside the book's range
+        bytes memory expected = abi.encodeWithSelector(InvalidLevel.selector, int24(887229));
+        bytes memory data = _encodeLimitOrdersRoute(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 0, 887229, 0);
+        for (uint8 mode; mode < 3; ++mode) {
+            (bool success, bytes memory returndata) = _callInMode(data, mode);
+            assertFalse(success, "invalid level");
+            assertEq(returndata, expected, "bubbled error");
+        }
+
+        // tokens the book does not accept as a pair
+        data = bytes.concat(
+            _encodeRouteHeader(TOKEN1, TOKEN0, 0, int128(SWAP_AMOUNT), 1),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN1, TOKEN0, 0, 0, 0)
+        );
+        _assertRouterReverts(data, ILimitOrders.TokensNotSorted.selector);
+    }
+
+    function test_SdkGeneratedLimitOrdersRoute() external {
+        // the SDK case pays token0 for token1, so it fills the bid at level 0
+        _executeSdkSwap("sdk_limit_orders_hop", _sdkCases().limitOrders, TOKEN0, TOKEN1, SWAP_AMOUNT);
+        assertEq(_remaining(true, 0), 9 ether, "bid filled");
+    }
+
     function test_MaximumPathCount() external {
         bytes memory data =
             abi.encodePacked(bytes1(0), bytes1(uint8(255)), bytes20(TOKEN0), bytes20(TOKEN1), bytes16(0));
@@ -2254,6 +2730,86 @@ contract YulRouterTest is Test {
             bytes32(PoolConfig.unwrap(key.config)),
             bytes12(SqrtRatio.unwrap(sqrtRatioLimit)),
             bytes4(swapControl)
+        );
+    }
+
+    /// @dev Rests a maker order of the token0/token1 book through the manager
+    function _rest(bool isToken1, int24 level, uint112 size) private {
+        address token = isToken1 ? TOKEN1 : TOKEN0;
+        deal(token, address(this), size);
+        IERC20(token).approve(address(limitOrdersManager), size);
+        limitOrdersManager.mintAndSet(TOKEN0, TOKEN1, createSetParameters(isToken1, level, size));
+    }
+
+    function _remaining(bool isToken1, int24 level) private view returns (uint112) {
+        (LevelHead head,) = ILimitOrders(LIMIT_ORDERS).levelState(TOKEN0, TOKEN1, isToken1, level);
+        return head.remaining();
+    }
+
+    /// @dev A hash of the levels testFuzz_LimitOrdersRouteModesAgree rests orders at and of the book's saved balances
+    function _bookFingerprint() private view returns (bytes32 fingerprint) {
+        for (int24 i = 0; i < 3; i++) {
+            (LevelHead ask, uint112 askQueued) = ILimitOrders(LIMIT_ORDERS).levelState(TOKEN0, TOKEN1, false, i * 150);
+            (LevelHead bid, uint112 bidQueued) =
+                ILimitOrders(LIMIT_ORDERS).levelState(TOKEN0, TOKEN1, true, -1 - i * 150);
+            fingerprint = keccak256(abi.encode(fingerprint, ask, askQueued, bid, bidQueued));
+        }
+        (uint128 saved0, uint128 saved1) = CORE.savedBalances(LIMIT_ORDERS, TOKEN0, TOKEN1, bytes32(0));
+        fingerprint = keccak256(abi.encode(fingerprint, saved0, saved1));
+    }
+
+    /// @dev A route header with a recipient and one path of `hopCount` hops, up to and including the hop count
+    function _encodeRouteHeader(
+        address specifiedToken,
+        address calculatedToken,
+        int128 threshold,
+        int128 specifiedAmount,
+        uint8 hopCount
+    ) private view returns (bytes memory) {
+        return bytes.concat(
+            bytes1(uint8(1)),
+            bytes1(uint8(0)),
+            bytes20(specifiedToken),
+            bytes20(calculatedToken),
+            bytes16(_encodeInt128(threshold)),
+            bytes20(address(this)),
+            bytes16(_encodeInt128(specifiedAmount)),
+            bytes1(hopCount - 1)
+        );
+    }
+
+    function _encodeLimitOrdersRoute(
+        address specifiedToken,
+        address calculatedToken,
+        int128 threshold,
+        int128 specifiedAmount,
+        int24 startLevel,
+        int24 limitLevel,
+        uint8 flags
+    ) private view returns (bytes memory) {
+        return bytes.concat(
+            _encodeRouteHeader(specifiedToken, calculatedToken, threshold, specifiedAmount, 1),
+            _encodeLimitOrdersHop(LIMIT_ORDERS, TOKEN0, TOKEN1, startLevel, limitLevel, flags)
+        );
+    }
+
+    /// @dev Hop type 3: forwardee, token0, token1, startLevel, limitLevel, flags
+    function _encodeLimitOrdersHop(
+        address forwardee,
+        address token0,
+        address token1,
+        int24 startLevel,
+        int24 limitLevel,
+        uint8 flags
+    ) private pure returns (bytes memory) {
+        return bytes.concat(
+            bytes1(uint8(3)),
+            bytes20(forwardee),
+            bytes20(token0),
+            bytes20(token1),
+            bytes3(uint24(startLevel)),
+            bytes3(uint24(limitLevel)),
+            bytes1(flags)
         );
     }
 

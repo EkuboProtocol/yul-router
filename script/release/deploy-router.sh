@@ -6,7 +6,8 @@ cd "$ROOT_DIR"
 
 RELEASE_VERSION="${1:-}"
 NETWORKS_FILE="${ALCHEMY_NETWORKS_FILE:-script/release/alchemy-networks.txt}"
-RPC_URL_TEMPLATE="${ALCHEMY_RPC_URL_TEMPLATE:-}"
+CUSTOM_RPC_URL_TEMPLATE="${ALCHEMY_RPC_URL_TEMPLATE:-}"
+RPC_URL_TEMPLATE="$CUSTOM_RPC_URL_TEMPLATE"
 if [[ -z "$RPC_URL_TEMPLATE" ]]; then
   RPC_URL_TEMPLATE='https://{network}.g.alchemy.com/v2/{key}'
 fi
@@ -59,6 +60,10 @@ fi
 
 rpc_url_for() {
   local network="$1"
+  if [[ -z "$CUSTOM_RPC_URL_TEMPLATE" && "$network" == "elysium-mainnet" ]]; then
+    printf '%s' "${ELYSIUM_RPC_URL:-https://rpc.elysium.kinetiq.xyz}"
+    return 0
+  fi
   local rpc_url="${RPC_URL_TEMPLATE//\{network\}/$network}"
   rpc_url="${rpc_url//\{key\}/$ALCHEMY_API_KEY}"
   printf '%s' "$rpc_url"

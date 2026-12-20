@@ -44,7 +44,11 @@ function normalizeAddress(address) {
  */
 export async function loadVerifiedManifest(
   releaseVersion,
-  { rootDir = ROOT_DIR, networksFile = DEFAULT_NETWORKS_FILE } = {},
+  {
+    rootDir = ROOT_DIR,
+    networksFile = DEFAULT_NETWORKS_FILE,
+    allowPendingNetworks = false,
+  } = {},
 ) {
   validateVersion(releaseVersion);
   const manifestPath = path.join(
@@ -70,26 +74,46 @@ export async function loadVerifiedManifest(
     );
   }
 
-  const networks = parseNetworks(await readFile(networksFile, "utf8"));
-  const verified = verifyDeploymentRecords(networks, manifest.deployments ?? []);
-  if (
-    !ADDRESS_PATTERN.test(manifest.router) ||
-    normalizeAddress(manifest.router) !== normalizeAddress(verified.router)
-  ) {
-    throw new Error(
-      `manifest router ${manifest.router} does not match its deployment records (${verified.router})`,
-    );
-  }
-
   const current = JSON.parse(
     await readFile(path.join(rootDir, "broadcast", "deployments.json"), "utf8"),
   );
   if (
     current.version !== manifest.version ||
+    !ADDRESS_PATTERN.test(manifest.router) ||
     normalizeAddress(current.router) !== normalizeAddress(manifest.router)
   ) {
     throw new Error(
       `broadcast/deployments.json records v${current.version} at ${current.router}, expected v${manifest.version} at ${manifest.router}`,
+    );
+  }
+
+  const configuredNetworks = parseNetworks(await readFile(networksFile, "utf8"));
+  let expectedNetworks = configuredNetworks;
+  if (allowPendingNetworks) {
+    const configuredSet = new Set(configuredNetworks);
+    const currentDeployments = Array.isArray(current.deployments)
+      ? current.deployments
+      : [];
+    for (const record of currentDeployments) {
+      if (!record || typeof record !== "object" || !configuredSet.has(record.network)) {
+        throw new Error(`unexpected deployment network: ${record?.network}`);
+      }
+    }
+    const recordedSet = new Set(currentDeployments.map(({ network }) => network));
+    expectedNetworks = configuredNetworks.filter((network) => recordedSet.has(network));
+    if (expectedNetworks.length === 0) {
+      throw new Error("broadcast/deployments.json has no deployment records");
+    }
+    verifyDeploymentRecords(expectedNetworks, currentDeployments);
+  }
+
+  const verified = verifyDeploymentRecords(
+    expectedNetworks,
+    manifest.deployments ?? [],
+  );
+  if (normalizeAddress(manifest.router) !== normalizeAddress(verified.router)) {
+    throw new Error(
+      `manifest router ${manifest.router} does not match its deployment records (${verified.router})`,
     );
   }
 
@@ -184,9 +208,14 @@ export async function verifyPackedPackage(
   {
     rootDir = ROOT_DIR,
     networksFile = process.env.ALCHEMY_NETWORKS_FILE ?? DEFAULT_NETWORKS_FILE,
+    allowPendingNetworks = false,
   } = {},
 ) {
-  const manifest = await loadVerifiedManifest(releaseVersion, { rootDir, networksFile });
+  const manifest = await loadVerifiedManifest(releaseVersion, {
+    rootDir,
+    networksFile,
+    allowPendingNetworks,
+  });
   const historical = await loadHistoricalRouters(releaseVersion, { rootDir });
   const tarball = await readFile(tarballPath);
   const sha256 = createHash("sha256").update(tarball).digest("hex");
@@ -252,11 +281,26 @@ export async function verifyPackedPackage(
 }
 
 async function main() {
-  const [releaseVersion, tarballPath] = process.argv.slice(2);
-  if (!releaseVersion || !tarballPath) {
-    throw new Error("usage: verify-packed-package.mjs <release-version> <tarball>");
+  const args = [];
+  let allowPendingNetworks = false;
+  for (const arg of process.argv.slice(2)) {
+    if (arg === "--allow-pending-networks") {
+      allowPendingNetworks = true;
+    } else {
+      args.push(arg);
+    }
   }
-  const result = await verifyPackedPackage(releaseVersion, path.resolve(tarballPath));
+  const [releaseVersion, tarballPath] = args;
+  if (!releaseVersion || !tarballPath || args.length !== 2) {
+    throw new Error(
+      "usage: verify-packed-package.mjs [--allow-pending-networks] <release-version> <tarball>",
+    );
+  }
+  const result = await verifyPackedPackage(
+    releaseVersion,
+    path.resolve(tarballPath),
+    { allowPendingNetworks },
+  );
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { decodeFunctionData, size } from "viem";
+import { toSdkHop } from "../scripts/generate-production-quotes.mjs";
 import {
   encodePoolBalanceUpdate,
   encodeQuoteCalldata,
@@ -9,8 +10,10 @@ import {
   generateCalldata,
   generateQuoteCalldata,
   MAX_HOP_LENGTH,
+  MAX_LIMIT_ORDER_LEVEL,
   MAX_MULTIHOP_LENGTH,
   MIN_CALCULATED_AMOUNT_THRESHOLD,
+  MIN_LIMIT_ORDER_LEVEL,
   YUL_ROUTER_ABI,
   YUL_ROUTER_ADDRESS,
 } from "../src/index.js";
@@ -619,5 +622,357 @@ describe("deadline", () => {
         "deadline must fit into uint32",
       );
     }
+  });
+});
+
+describe("limit orders hop", () => {
+  const book = { forwardee: extension, token0: token1, token1: token2 };
+  const shared = {
+    specifiedToken: token2,
+    calculatedToken: token1,
+    calculatedAmountThreshold: false,
+  } as const;
+
+  it("encodes the forwardee, both tokens, both levels and the flags after hop type 3", () => {
+    const data = encodeRoute({
+      ...shared,
+      specifiedAmount: 5n,
+      hops: [{ type: "limitOrders", ...book, startLevel: -2, limitLevel: 70000 }],
+    });
+
+    // header (58 bytes), specified amount (16), hop count (1), then the hop
+    const hop = data.slice(2 + 75 * 2);
+    expect(hop).toBe(
+      [
+        "03",
+        extension.slice(2),
+        token1.slice(2),
+        token2.slice(2),
+        "fffffe",
+        "011170",
+        "00",
+      ].join(""),
+    );
+    expect(size(`0x${hop}`)).toBe(68);
+  });
+
+  it("encodes the extreme levels as two's complement int24", () => {
+    const data = encodeRoute({
+      ...shared,
+      specifiedAmount: 5n,
+      hops: [
+        {
+          type: "limitOrders",
+          ...book,
+          startLevel: MIN_LIMIT_ORDER_LEVEL,
+          limitLevel: MAX_LIMIT_ORDER_LEVEL,
+        },
+      ],
+    });
+
+    expect(MIN_LIMIT_ORDER_LEVEL).toBe(-887228);
+    expect(MAX_LIMIT_ORDER_LEVEL).toBe(887228);
+    expect(data.endsWith("f276440d89bc00")).toBe(true);
+  });
+
+  it("sets flag bit 0 for an opt-in partial fill", () => {
+    const data = encodeRoute({
+      ...shared,
+      specifiedAmount: 5n,
+      hops: [
+        {
+          type: "limitOrders",
+          ...book,
+          startLevel: 0,
+          limitLevel: 1,
+          allowPartial: true,
+        },
+      ],
+    });
+
+    expect(data.endsWith("00000000000101")).toBe(true);
+  });
+
+  it("restricts partial fills to single-hop paths with nonzero amounts", () => {
+    const partial = {
+      type: "limitOrders",
+      ...book,
+      startLevel: 0,
+      limitLevel: 1,
+      allowPartial: true,
+    } as const;
+
+    expect(() =>
+      encodeRoute({
+        specifiedToken: token2,
+        calculatedToken: token0,
+        calculatedAmountThreshold: false,
+        specifiedAmount: 5n,
+        hops: [partial, { type: "core", poolKey: { token0, token1, config } }],
+      }),
+    ).toThrow("single-hop paths with a nonzero specifiedAmount");
+
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: 0n, hops: [partial] }),
+    ).toThrow("single-hop paths with a nonzero specifiedAmount");
+  });
+
+  it("connects to the hops before and after it", () => {
+    const data = encodeRoute({
+      specifiedToken: token0,
+      calculatedToken: token2,
+      calculatedAmountThreshold: 1n,
+      specifiedAmount: 5n,
+      hops: [
+        { type: "core", poolKey: { token0, token1, config } },
+        // pays token1, the book's token0, so the take fills bids downwards
+        { type: "limitOrders", ...book, startLevel: 3, limitLevel: -3 },
+      ],
+    });
+    expect(size(data)).toBe(58 + 17 + 89 + 68);
+
+    expect(() =>
+      encodeRoute({
+        specifiedToken: token0,
+        calculatedToken: token2,
+        calculatedAmountThreshold: 1n,
+        specifiedAmount: 5n,
+        hops: [{ type: "limitOrders", ...book, startLevel: 3, limitLevel: -3 }],
+      }),
+    ).toThrow("pool hop is disconnected");
+  });
+
+  it("rejects a level window that runs against the direction of the take", () => {
+    const hops = (startLevel: number, limitLevel: number) =>
+      [{ type: "limitOrders", ...book, startLevel, limitLevel }] as const;
+
+    // exact input of the book's token1 receives its token0: asks, upwards
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: 5n, hops: hops(1, 0) }),
+    ).toThrow("startLevel <= limitLevel");
+    // exact output of the book's token1 receives it: bids, downwards
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: -5n, hops: hops(0, 1) }),
+    ).toThrow("startLevel >= limitLevel");
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: -5n, hops: hops(1, 0) }),
+    ).not.toThrow();
+    // a single level is a valid window in both directions
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: 5n, hops: hops(4, 4) }),
+    ).not.toThrow();
+    expect(() =>
+      encodeRoute({ ...shared, specifiedAmount: -5n, hops: hops(4, 4) }),
+    ).not.toThrow();
+  });
+
+  it("rejects levels outside the book's range and non-integer levels", () => {
+    const withLevels = (startLevel: number, limitLevel: number) => () =>
+      encodeRoute({
+        ...shared,
+        specifiedAmount: 5n,
+        hops: [{ type: "limitOrders", ...book, startLevel, limitLevel }],
+      });
+
+    expect(withLevels(MIN_LIMIT_ORDER_LEVEL - 1, 0)).toThrow("startLevel must be an integer");
+    expect(withLevels(0, MAX_LIMIT_ORDER_LEVEL + 1)).toThrow("limitLevel must be an integer");
+    expect(withLevels(0.5, 1)).toThrow("startLevel must be an integer");
+    expect(withLevels(0, Number.NaN)).toThrow("limitLevel must be an integer");
+  });
+
+  it("rejects unsorted tokens and a zero forwardee", () => {
+    expect(() =>
+      encodeRoute({
+        ...shared,
+        specifiedAmount: 5n,
+        hops: [
+          {
+            type: "limitOrders",
+            forwardee: extension,
+            token0: token2,
+            token1,
+            startLevel: 0,
+            limitLevel: 1,
+          },
+        ],
+      }),
+    ).toThrow("poolKey tokens must be sorted");
+
+    expect(() =>
+      encodeRoute({
+        ...shared,
+        specifiedAmount: 5n,
+        hops: [
+          {
+            type: "limitOrders",
+            forwardee: token0,
+            token0: token1,
+            token1: token2,
+            startLevel: 0,
+            limitLevel: 1,
+          },
+        ],
+      }),
+    ).toThrow("limit orders hop needs a nonzero forwardee");
+  });
+});
+
+describe("production quote route node conversion", () => {
+  const limitOrdersAddress = "0x4595274Bb18Aaa81FEFCF9e4dbCB018dd0D4b05A";
+  const adapterAddress = "0x4444444444444444444444444444444444444444";
+
+  it("converts limit_orders route nodes into limitOrders SDK hops", () => {
+    const hop = toSdkHop({
+      limit_orders: {
+        forwardee: limitOrdersAddress,
+        token0: token1,
+        token1: token2,
+        start_level: -12,
+        limit_level: 8,
+        allow_partial: true,
+      },
+    });
+
+    expect(hop).toEqual({
+      type: "limitOrders",
+      forwardee: limitOrdersAddress,
+      token0: token1,
+      token1: token2,
+      startLevel: -12,
+      limitLevel: 8,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        limit_orders: {
+          forwardee: limitOrdersAddress,
+          token0: token1,
+          token1: token2,
+          start_level: 5,
+          limit_level: 0,
+        },
+      }),
+    ).toEqual({
+      type: "limitOrders",
+      forwardee: limitOrdersAddress,
+      token0: token1,
+      token1: token2,
+      startLevel: 5,
+      limitLevel: 0,
+      allowPartial: false,
+    });
+
+    const encoded = encodeRoute({
+      specifiedToken: token2,
+      calculatedToken: token1,
+      specifiedAmount: 100n,
+      calculatedAmountThreshold: 1n,
+      hops: [hop],
+    });
+    expect(encoded).toBe(
+      encodeRoute({
+        specifiedToken: token2,
+        calculatedToken: token1,
+        specifiedAmount: 100n,
+        calculatedAmountThreshold: 1n,
+        hops: [
+          {
+            type: "limitOrders",
+            forwardee: limitOrdersAddress,
+            token0: token1,
+            token1: token2,
+            startLevel: -12,
+            limitLevel: 8,
+            allowPartial: true,
+          },
+        ],
+      }),
+    );
+  });
+
+  it("passes forwardee and allowPartial on swap route nodes", () => {
+    expect(
+      toSdkHop({
+        swap: {
+          type: "core",
+          pool_key: { token0, token1, config },
+          sqrt_ratio_limit: "18446744073709551616",
+          skip_ahead: 2,
+          allow_partial: true,
+        },
+      }),
+    ).toEqual({
+      type: "core",
+      poolKey: { token0, token1, config },
+      sqrtRatioLimit: 18446744073709551616n,
+      skipAhead: 2,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        swap: {
+          type: "forwarded",
+          forwardee: adapterAddress,
+          pool_key: { token0, token1, config: extensionConfig },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 0,
+          allow_partial: true,
+        },
+      }),
+    ).toEqual({
+      type: "forwarded",
+      forwardee: adapterAddress,
+      poolKey: { token0, token1, config: extensionConfig },
+      sqrtRatioLimit: 0n,
+      skipAhead: 0,
+      allowPartial: true,
+    });
+
+    expect(
+      toSdkHop({
+        swap: {
+          type: "forwarded",
+          pool_key: { token0, token1, config: extensionConfig },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 1,
+        },
+      }),
+    ).toEqual({
+      type: "forwarded",
+      forwardee: extension,
+      poolKey: { token0, token1, config: extensionConfig },
+      sqrtRatioLimit: 0n,
+      skipAhead: 1,
+      allowPartial: false,
+    });
+  });
+
+  it("converts wrapped_token nodes and rejects unknown route nodes", () => {
+    expect(
+      toSdkHop({
+        wrapped_token: {
+          underlying: token0,
+          wrapped: token1,
+        },
+      }),
+    ).toEqual({
+      type: "wrapper",
+      underlying: token0,
+      wrapped: token1,
+    });
+
+    expect(() => toSdkHop({})).toThrow("unknown quote route node");
+    expect(() =>
+      toSdkHop({
+        swap: {
+          type: "unknown",
+          pool_key: { token0, token1, config },
+          sqrt_ratio_limit: "0",
+          skip_ahead: 0,
+        },
+      }),
+    ).toThrow("unsupported quote swap type: unknown");
   });
 });
