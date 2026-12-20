@@ -51,7 +51,6 @@ const DEFAULT_NETWORKS = [
   "ink-mainnet",
   "ink-sepolia",
   "eth-hoodi",
-  "zksync-sepolia",
   "abstract-testnet",
   "elysium-mainnet",
 ];
@@ -698,4 +697,21 @@ test("packed package verification allows newly configured networks only when opt
     verify(tarballPath, "0.8.0", { allowPendingNetworks: true }),
     /expected 2 deployment records, found 1/,
   );
+});
+
+test("packed package verification allows retired networks in historical manifests only during pre-release CI", async (t) => {
+  const { rootDir, pack, verify } = await packedPackageFixture(t);
+  const networksFile = path.join(rootDir, "networks.txt");
+  await writeFile(networksFile, "eth-mainnet\n");
+
+  const tarballPath = await pack();
+  await assert.rejects(
+    verify(tarballPath),
+    /expected 1 deployment records, found 2/,
+  );
+
+  const result = await verify(tarballPath, "0.8.0", {
+    allowPendingNetworks: true,
+  });
+  assert.deepEqual(result.chainIds, ["1", "8453"]);
 });
